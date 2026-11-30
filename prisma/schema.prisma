@@ -295,6 +295,7 @@ model Project {
   contactState     ProjectContactState?
   contactLogs      ProjectContactLog[]
   crmLeads         CrmLead[]
+  recordNumber     ProjectRecordNumber?
 
   @@map("projects")
 }
@@ -1087,6 +1088,7 @@ model Customer {
   projects ProjectCustomer[]
   users    User[]
   quotes   PartyQuote[]
+  recordNumber CustomerRecordNumber?
 
   @@index([status])
   @@map("customers")
@@ -1134,9 +1136,34 @@ model Partner {
   payments PartnerPayment[]
   users    User[]
   quotes   PartyQuote[]
+  recordNumber PartnerRecordNumber?
 
   @@index([contractStatus])
   @@map("partners")
+}
+
+model CustomerRecordNumber {
+  recordId String   @id @map("record_id")
+  number   Int      @unique @default(autoincrement())
+  customer Customer @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@map("customer_record_numbers")
+}
+
+model PartnerRecordNumber {
+  recordId String  @id @map("record_id")
+  number   Int     @unique @default(autoincrement())
+  partner  Partner @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@map("partner_record_numbers")
+}
+
+model ProjectRecordNumber {
+  recordId String  @id @map("record_id")
+  number   Int     @unique @default(autoincrement())
+  project  Project @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@map("project_record_numbers")
 }
 
 /// 내부 직원용 거래처·파트너 견적서. 프로젝트 금액과 자동 연결하지 않는다.

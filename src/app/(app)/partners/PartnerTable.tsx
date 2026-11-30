@@ -11,6 +11,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { RecordNumber } from "@/components/ui/record-number";
+import { parseRecordNumber } from "@/lib/recordNumber";
 import { Label } from "@/components/ui/label";
 import { PageIntro } from "@/components/ui/page-intro";
 import {
@@ -35,6 +37,7 @@ import type { PartnerPaymentRow, ProjectOption } from "./PartnerPaymentsDialog";
 import { PartyQuotesDialog } from "@/components/PartyQuotesDialog";
 
 export interface PartnerRow {
+  recordNumber: number | null;
   id: string;
   name: string;
   job: string | null;
@@ -462,10 +465,11 @@ export function PartnerTable({
 
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
+    const number = parseRecordNumber("partner", kw);
     const rows = initialData.filter((p) => {
       if (status !== "all" && p.contractStatus !== status) return false;
       if (settlement !== "all" && (p.settlementType ?? "") !== settlement) return false;
-      if (kw && !`${p.name} ${p.job ?? ""}`.toLowerCase().includes(kw)) return false;
+      if (kw && !(number !== null && p.recordNumber === number) && !`${p.name} ${p.job ?? ""}`.toLowerCase().includes(kw)) return false;
       return true;
     });
     // 목록 순서는 서버가 최신순으로 주므로 이름순일 때만 다시 정렬한다.
@@ -602,7 +606,7 @@ export function PartnerTable({
             </label>
             <label className="space-y-1.5 text-[12px]">
               <span className="block text-muted-foreground">검색 키워드</span>
-              <Input placeholder="이름 또는 직업 입력" value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+              <Input placeholder="이름, 직업 또는 고유번호" value={keyword} onChange={(e) => setKeyword(e.target.value)} />
             </label>
             <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
               {/* 조회 버튼은 두지 않는다. 입력하는 대로 목록이 걸러지므로 누를 것이 없다. */}
@@ -665,6 +669,7 @@ export function PartnerTable({
                   )}
                   <Badge variant="outline" className="shrink-0">{p.contractStatus}</Badge>
                 </div>
+                <div className="mt-1.5"><RecordNumber kind="partner" value={p.recordNumber} /></div>
                 <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <div><dt className="inline">직업 </dt><dd className="inline text-foreground">{p.job ?? "-"}</dd></div>
                   <div><dt className="inline">연락처 </dt><dd className="inline text-foreground">{p.phone ?? "-"}</dd></div>
@@ -739,6 +744,7 @@ export function PartnerTable({
                               {p.name}
                             </button>
                           ) : p.name}
+                          <RecordNumber kind="partner" value={p.recordNumber} />
                           {canEdit && (
                             <button
                               type="button"

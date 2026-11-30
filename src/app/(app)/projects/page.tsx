@@ -37,7 +37,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const view = parseProjectWorkspaceView(params.view);
   const [projects, attention, people, sales] = await Promise.all([
     prisma.project.findMany({ where, select: {
-      id: true, name: true, status: true, progress: true, company: true, client: true, deadline: true, assignee: true, workScope: true,
+      id: true, recordNumber: { select: { number: true } }, name: true, status: true, progress: true, company: true, client: true, deadline: true, assignee: true, workScope: true,
       checklistItems: { select: PROJECT_TASK_SELECT, orderBy: [{ order: "asc" }, { id: "asc" }] },
     }, orderBy: { createdAt: "desc" } }),
     listProjectAttentionTasks(today),
@@ -45,8 +45,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     view === "today" && canReviewInquiries(session.user) ? getCrmToday(today).catch(() => null) : [],
   ]);
   return <ProjectWorkspace view={view} projects={projects.map(project => {
-    const { checklistItems, ...summary } = project;
-    return { ...summary, tasks: checklistItems.map(projectTaskDto) };
+    const { checklistItems, recordNumber, ...summary } = project;
+    return { ...summary, recordNumber: recordNumber?.number ?? null, tasks: checklistItems.map(projectTaskDto) };
   })} attentionTasks={attention} salesTasks={sales ?? []} salesUnavailable={sales === null}
     people={people} viewerId={session.user.id} today={today} canEdit={canEdit} isAdmin={session.user.role === "admin"}
     filters={filters} filterControls={<ProjectSearchFilters filters={filters} view={view} />} createControl={canEdit ? <ProjectCreateButton people={people} /> : null} />;

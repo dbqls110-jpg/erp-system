@@ -4,6 +4,7 @@ import { canEditMenu, requireMenuAccess } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import { RecordNumber } from "@/components/ui/record-number";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChecklistPanel } from "./ChecklistPanel";
@@ -60,6 +61,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   const project = await prisma.project.findUnique({
     where: { id, AND: [projectWhereForViewer(viewer)] },
     include: {
+      recordNumber: { select: { number: true } },
       checklistItems: { select: PROJECT_TASK_SELECT, orderBy: [{ order: "asc" }, { id: "asc" }] },
       files: { orderBy: { createdAt: "desc" } },
       uploadRecoveries: canEdit ? { where: { status: { not: "completed" } }, select: { id: true, name: true, status: true, attempts: true }, orderBy: { createdAt: "desc" }, take: 20 } : false,
@@ -97,10 +99,11 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
 
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="mb-1 flex flex-wrap items-baseline gap-2">
             <h1 className="text-xl font-semibold tracking-tight text-foreground">
               {project.name}
             </h1>
+            <RecordNumber kind="project" value={project.recordNumber?.number} />
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[12px] border border-border bg-card px-4 py-3 text-[12px] text-muted-foreground shadow-none">
             <Badge variant="outline" className={s.class}>{s.label}</Badge>

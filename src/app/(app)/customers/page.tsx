@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { RecordNumber } from "@/components/ui/record-number";
+import { parseRecordNumber } from "@/lib/recordNumber";
 import { RESPONSIVE_CONTENT_SELECT_CLASS } from "@/lib/selectStyles";
 import { PageIntro } from "@/components/ui/page-intro";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -44,10 +46,12 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
   if (status) where.status = status;
   if (industryParam) where.industry = industryParam;
   if (keyword) {
+    const number = parseRecordNumber("customer", keyword);
     where.OR = [
       { name: { contains: keyword, mode: "insensitive" } },
       { manager: { contains: keyword, mode: "insensitive" } },
       { industry: { contains: keyword, mode: "insensitive" } },
+      ...(number === null ? [] : [{ recordNumber: { is: { number } } }]),
     ];
   }
 
@@ -57,7 +61,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
     prisma.customer.findMany({
       where,
       orderBy: { updatedAt: "desc" },
-      include: { _count: { select: { quotes: true } }, projects: { include: { project: { select: { id: true, name: true } } } } },
+      include: { recordNumber: { select: { number: true } }, _count: { select: { quotes: true } }, projects: { include: { project: { select: { id: true, name: true } } } } },
     }),
     prisma.customer.findMany({
       where: { industry: { not: null }, NOT: { industry: "" } },
@@ -107,7 +111,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
             </label>
             <label className="space-y-1.5 text-[12px]">
               <span className="block text-muted-foreground">검색 키워드</span>
-              <Input id="customer-keyword" name="q" defaultValue={keyword} placeholder="회사명, 담당자, 업종 검색" />
+              <Input id="customer-keyword" name="q" defaultValue={keyword} placeholder="회사명, 고유번호, 담당자, 업종 검색" />
             </label>
             <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
               <a href="/customers" className="inline-flex h-9 items-center rounded-[10px] border border-border bg-background px-3.5 text-[13px] font-semibold hover:bg-muted">초기화</a>
@@ -138,7 +142,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
               <article key={customer.id} className="rounded-[12px] border border-border p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="truncate font-medium">{customer.name}</h3>
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1"><h3 className="min-w-0 break-words font-medium">{customer.name}</h3><RecordNumber kind="customer" value={customer.recordNumber?.number} /></div>
                     <p className="mt-1 text-xs text-muted-foreground">담당자 {customer.manager ?? "-"} · {customer.phone ?? "-"}</p>
                   </div>
                   <Badge variant="outline" className="shrink-0" >{customer.status}</Badge>
@@ -161,7 +165,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
                 {rows.length === 0 ? (
                    <TableRow><TableCell colSpan={canEdit ? 9 : 8} className="text-center"><EmptyState icon={<Building2 className="size-5" />}>{hasFilters ? "검색 결과가 없습니다." : "아직 등록된 거래처가 없습니다."}{hasFilters && <a href="/customers" className="mt-1 block text-xs text-primary underline underline-offset-2">검색 조건 초기화</a>}</EmptyState></TableCell></TableRow>
                 ) : rows.map((customer) => (
-                  <TableRow key={customer.id} className="group transition-colors hover:bg-muted/30"><TableCell className="font-medium"><div className="flex flex-col items-start gap-2">{customer.name}<PartyQuotesDialog target={{ kind: "customer", id: customer.id }} name={customer.name} count={customer._count.quotes} canEdit={canEdit} /></div></TableCell><TableCell className="text-muted-foreground">{customer.industry ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.manager ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.phone ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.email ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.category ?? "-"}</TableCell><TableCell><Badge variant="outline" className={toneBadgeClass(customer.status === "거래중" ? "green" : customer.status === "보류" ? "amber" : "gray")}>{customer.status}</Badge></TableCell><TableCell className="text-right tabular-nums text-muted-foreground">{customer.projects.length === 0 ? "-" : `프로젝트 ${customer.projects.length}건`}</TableCell>{canEdit && <TableCell><CustomerEditButton customer={customer} industries={industries} iconOnly /></TableCell>}</TableRow>
+                  <TableRow key={customer.id} className="group transition-colors hover:bg-muted/30"><TableCell className="font-medium"><div className="flex flex-col items-start gap-2"><div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">{customer.name}<RecordNumber kind="customer" value={customer.recordNumber?.number} /></div><PartyQuotesDialog target={{ kind: "customer", id: customer.id }} name={customer.name} count={customer._count.quotes} canEdit={canEdit} /></div></TableCell><TableCell className="text-muted-foreground">{customer.industry ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.manager ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.phone ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.email ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.category ?? "-"}</TableCell><TableCell><Badge variant="outline" className={toneBadgeClass(customer.status === "거래중" ? "green" : customer.status === "보류" ? "amber" : "gray")}>{customer.status}</Badge></TableCell><TableCell className="text-right tabular-nums text-muted-foreground">{customer.projects.length === 0 ? "-" : `프로젝트 ${customer.projects.length}건`}</TableCell>{canEdit && <TableCell><CustomerEditButton customer={customer} industries={industries} iconOnly /></TableCell>}</TableRow>
                 ))}
               </TableBody>
             </Table>

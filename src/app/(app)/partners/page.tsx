@@ -20,6 +20,7 @@ export default async function PartnersPage() {
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,
+        recordNumber: { select: { number: true } },
         _count: { select: { quotes: true } },
         name: true,
         job: true,
@@ -61,6 +62,7 @@ export default async function PartnersPage() {
   // 쓰지도 않는 필드까지 실어 나른다.
   const partners = rows.map((p) => ({
     id: p.id,
+    recordNumber: p.recordNumber?.number ?? null,
     quoteCount: p._count.quotes,
     name: p.name,
     job: p.job,
