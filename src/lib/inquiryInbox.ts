@@ -28,6 +28,15 @@ export interface InquiryInboxSources {
   rentals: readonly (SpaceRentalRecord & { inboxKey?: string })[];
 }
 
+export function inquiryInboxScope(items: readonly InquiryInboxItem[], view: "inquiries" | "mail") {
+  return items.filter(item => (item.branch === "mail") === (view === "mail"));
+}
+
+export function mailInboxExcerpt(body: string) {
+  const short = body.replace(/\[https?:\/\/[^\]\s]+\]|https?:\/\/[^\s<>"\]]+/gi, " ").replace(/\s+/g, " ").trim();
+  return short ? (short.length > 160 ? `${short.slice(0, 159)}…` : short) : body.trim() ? "본문에서 링크 확인" : "";
+}
+
 export function buildInquiryInbox({ inquiries, registrations, rentals }: InquiryInboxSources): InquiryInboxItem[] {
   return [
     ...inquiries.map(item => ({
@@ -57,7 +66,7 @@ export function buildInquiryInbox({ inquiries, registrations, rentals }: Inquiry
 export function mailToInboxItem(item: InboxMailView): InquiryInboxItem {
   return { key: `mail:${item.id}`, branch: "mail", category: item.provider === "naver" ? "네이버" : "Gmail", title: item.subject,
     name: item.senderName || item.senderEmail, email: item.senderEmail, phone: "", receivedAt: item.receivedAt,
-    receivedTime: new Date(item.receivedAt).getTime(), body: item.body.replace(/<!--[\s\S]*?-->/g, "").replace(/\n[\t ]*\n(?:[\t ]*\n)+/g, "\n\n").trim(), status: "수신", assignee: "나만 보기", waitingForContact: false, completed: false };
+    receivedTime: new Date(item.receivedAt).getTime(), body: item.body, status: "수신", assignee: "나만 보기", waitingForContact: false, completed: false };
 }
 
 export function summarizeInquiryInbox(items: readonly InquiryInboxItem[], now: Date) {

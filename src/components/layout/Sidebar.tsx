@@ -64,7 +64,7 @@ const navGroups: NavGroup[] = [
   {
     label: "회사",
     items: [
-      { label: "거래처", href: "/customers", icon: Building2, menuKey: "customers" },
+      { label: "고객", href: "/customers", icon: Building2, menuKey: "customers" },
       { label: "파트너", href: "/partners", icon: Handshake, menuKey: "partners" },
       { label: "공간 DB", href: "/venues", icon: MapPin, menuKey: "venues" },
       { label: "재무 관리", href: "/finance", icon: WalletCards, menuKey: "finance" },

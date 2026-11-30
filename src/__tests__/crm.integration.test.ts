@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { changeCrmLead, getCrmToday, getCrmView, registerCrmLead } from "@/lib/crm";
+import { changeCrmLead, getCrmToday, getCrmView, registerCrmLead, searchCrmProjects } from "@/lib/crm";
 
 const session = vi.hoisted(() => vi.fn());
 const menu = vi.hoisted(() => ({ access: vi.fn(), edit: vi.fn() }));
@@ -78,5 +78,32 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
     expect(await prisma.crmLead.findUnique({ where: { id: leadId } })).toMatchObject({ stage: "won", projectId, nextContactOn: null });
     expect(await prisma.project.findUnique({ where: { id: projectId } })).toMatchObject({ deadline: "2026-12-25", revenue: 100000, progress: 25 });
     expect(await prisma.project.count()).toBe(1);
+  });
+  it("담당을 넘기면 같은 연락일이 다른 담당자의 오늘 할 일로 옮겨지고 기존 메모를 보존한다", async () => {
+    const next = { ...owner, id: `other-${marker}`, email: "qkrtjrdud952@gmail.com", name: "검증 담당자" };
+    const external = { ...owner, id: `ext-${marker}`, email: "external@example.invalid", name: "검증 미허용" };
+    const transferId = `crm-transfer-${marker}`;
+    const draft = { kind: "reassign", leadId: transferId, version: 0, requestId: `transfer-${marker}`, ownerId: next.id, note: "" };
+    await prisma.user.createMany({ data: [next, external] });
+    await prisma.crmLead.create({ data: { id: transferId, title: "인수인계 행사", customerName: "가상 고객", email: "", phone: "", source: "phone", stage: "quote_sent", ownerId: owner.id, ownerName: owner.name, nextContactOn: today, lastNote: "원래 메모" } });
+    try {
+      await expect(changeCrmLead({ ...draft, ownerId: external.id }, today)).rejects.toThrow("지정할 수 없는 담당자");
+      await expect(getCrmView()).resolves.toMatchObject({ assignees: expect.arrayContaining([{ id: next.id, name: next.name }]) });
+      expect(await getCrmToday(today)).toEqual([expect.objectContaining({ id: transferId })]);
+      await Promise.all([changeCrmLead(draft, today), changeCrmLead(draft, today)]);
+      expect(await getCrmToday(today)).toEqual([]);
+      session.mockResolvedValue({ user: next });
+      expect(await getCrmToday(today)).toEqual([expect.objectContaining({ id: transferId, nextContactOn: today })]);
+      expect(await prisma.crmLead.findUnique({ where: { id: transferId } })).toMatchObject({ ownerId: next.id, ownerName: next.name, stage: "quote_sent", nextContactOn: today, lastNote: "원래 메모", version: 1 });
+      expect(await prisma.crmActivity.findMany({ where: { leadId: transferId } })).toEqual([expect.objectContaining({ kind: "reassign", actorId: owner.id, assignedOwnerId: next.id })]);
+    } finally {
+      session.mockResolvedValue({ user: owner });
+      await prisma.crmLead.deleteMany({ where: { id: transferId } });
+      await prisma.user.deleteMany({ where: { id: { in: [next.id, external.id] } } });
+    }
+  });
+  it("수주 연결 시 고유번호로 기존 프로젝트를 찾는다", async () => {
+    const { number } = await prisma.projectRecordNumber.upsert({ where: { recordId: projectId }, create: { recordId: projectId }, update: {} });
+    expect(await searchCrmProjects(`pj-${String(number).padStart(4, "0")}`)).toEqual([expect.objectContaining({ id: projectId, recordNumber: { number } })]);
   });
 });

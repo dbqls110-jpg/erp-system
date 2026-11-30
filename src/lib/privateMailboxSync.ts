@@ -21,9 +21,10 @@ export async function syncMailboxForOwner({ id, ownerId, trigger }: { id: string
     const messages = await readMailboxMessages(account, new Set(stored.map(row => row.providerMessageId)));
     if (trigger === "automatic" && !await canAccessMenu(ownerId, "inquiries")) return { kind: "skipped" };
     return await prisma.$transaction(async tx => {
+      const finishedAt = new Date();
       const current = await tx.inboxMailbox.updateMany({ where: { id, ownerId, leaseToken, ...scope,
-        encryptedCredential: account.encryptedCredential, folder: account.folder, leaseUntil: { gt: new Date() } },
-        data: { lastSyncedAt: new Date(), lastErrorCode: null, leaseToken: null, leaseUntil: null } });
+        encryptedCredential: account.encryptedCredential, folder: account.folder, leaseUntil: { gt: finishedAt } },
+        data: { lastSyncedAt: finishedAt, lastSuccessfulSyncAt: finishedAt, lastErrorCode: null, leaseToken: null, leaseUntil: null } });
       if (current.count !== 1) return { kind: "skipped" };
       const imported = await tx.inboxMail.createMany({ data: messages.map(row => ({ ...row, mailboxId: id })), skipDuplicates: true });
       if (trigger === "manual") {

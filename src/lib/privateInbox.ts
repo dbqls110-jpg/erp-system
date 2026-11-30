@@ -5,8 +5,10 @@ import { encryptForStorage } from "@/lib/googleClient";
 import { verifyNaverMailbox } from "@/lib/privateInboxProviders";
 import { parseFollowUpDate, parseMailboxFolder, parseNaverEmail, parseMailReadIds, type PrivateInboxView } from "@/lib/privateInboxPolicy";
 import { syncMailboxForOwner } from "@/lib/privateMailboxSync";
+import { EMPTY_MAIL_BODY, mailBodyText } from "@/lib/mailBodyText";
+import { isAutomaticInboxMailbox } from "@/lib/privateInboxSyncPolicy";
 
-const mailboxSelect = { id: true, provider: true, email: true, folder: true, lastSyncedAt: true, lastErrorCode: true };
+const mailboxSelect = { id: true, provider: true, email: true, folder: true, lastSyncedAt: true, lastSuccessfulSyncAt: true, lastErrorCode: true };
 
 export async function storePrivateMailbox(input: { ownerId: string; provider: "gmail" | "naver"; email: string; folder: string; encryptedCredential: string }) {
   return prisma.$transaction(async tx => {
@@ -18,21 +20,24 @@ export async function storePrivateMailbox(input: { ownerId: string; provider: "g
       await tx.inboxFollowUp.deleteMany({ where: { ownerId: input.ownerId, itemKey: { in: old.map(row => `mail:${row.id}`) } } });
       await tx.inboxMail.deleteMany({ where: { mailboxId: existing.id } });
     }
-    return tx.inboxMailbox.upsert({ where, create: input, update: { folder: input.folder, encryptedCredential: input.encryptedCredential, lastErrorCode: null, lastSyncedAt: null, leaseToken: null, leaseUntil: null } });
+    return tx.inboxMailbox.upsert({ where, create: input, update: { folder: input.folder, encryptedCredential: input.encryptedCredential, lastErrorCode: null, lastSyncedAt: null, ...(existing?.folder !== input.folder ? { lastSuccessfulSyncAt: null } : {}), leaseToken: null, leaseUntil: null } });
   });
 }
 
-export async function getPrivateInbox(): Promise<PrivateInboxView> {
+export async function getPrivateInbox(scope: "all" | "inquiries" | "mail" = "all"): Promise<PrivateInboxView> {
   const user = await requireInquiryReviewer();
+  const followUpScope = scope === "mail" ? { itemKey: { startsWith: "mail:" } }
+    : scope === "inquiries" ? { NOT: { itemKey: { startsWith: "mail:" } } } : {};
   const [mailboxes, messages, followUps] = await Promise.all([
-    prisma.inboxMailbox.findMany({ where: { ownerId: user.id }, select: mailboxSelect, orderBy: { createdAt: "asc" } }),
-    prisma.inboxMail.findMany({ where: { mailbox: { ownerId: user.id } }, take: 200, orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
+    scope === "inquiries" ? [] : prisma.inboxMailbox.findMany({ where: { ownerId: user.id }, select: mailboxSelect, orderBy: { createdAt: "asc" } }),
+    scope === "inquiries" ? [] : prisma.inboxMail.findMany({ where: { mailbox: { ownerId: user.id } }, take: 200, orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
       select: { id: true, mailboxId: true, subject: true, senderName: true, senderEmail: true, body: true, receivedAt: true, readAt: true, mailbox: { select: { provider: true, email: true } } } }),
-    prisma.inboxFollowUp.findMany({ where: { ownerId: user.id }, select: { itemKey: true, dueAt: true, note: true, version: true } }),
+    prisma.inboxFollowUp.findMany({ where: { ownerId: user.id, ...followUpScope }, select: { itemKey: true, dueAt: true, note: true, version: true } }),
   ]);
   return {
-    mailboxes: mailboxes.map(row => ({ ...row, lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null })),
-    messages: messages.map(({ mailbox, ...row }) => ({ ...row, provider: mailbox.provider, accountEmail: mailbox.email, receivedAt: row.receivedAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })),
+    mailboxes: mailboxes.map(row => ({ ...row, lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
+      lastSuccessfulSyncAt: row.lastSuccessfulSyncAt?.toISOString() ?? null, automatic: isAutomaticInboxMailbox(user.email, row) })),
+    messages: messages.map(({ mailbox, ...row }) => ({ ...row, body: mailBodyText(row.body) || EMPTY_MAIL_BODY, provider: mailbox.provider, accountEmail: mailbox.email, receivedAt: row.receivedAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })),
     followUps: followUps.map(row => ({ ...row, dueAt: row.dueAt?.toISOString() ?? null })),
   };
 }

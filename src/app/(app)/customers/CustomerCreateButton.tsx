@@ -38,17 +38,17 @@ export function CustomerCreateButton({ industries }: { industries: string[] }) {
 
   function handleSave() {
     if (!form.name.trim()) {
-      toast.error("거래처명을 입력해 주세요.");
+      toast.error("고객명을 입력해 주세요.");
       return;
     }
     startTransition(async () => {
       try {
         await createCustomer(form);
-        toast.success("거래처를 등록했습니다.");
+        toast.success("고객을 등록했습니다.");
         handleOpenChange(false);
         router.refresh();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "거래처 등록에 실패했습니다.");
+        toast.error(error instanceof Error ? error.message : "고객 등록에 실패했습니다.");
       }
     });
   }
@@ -56,16 +56,16 @@ export function CustomerCreateButton({ industries }: { industries: string[] }) {
   return (
     <>
       <Button className="h-9 py-2" onClick={() => setOpen(true)}>
-        <Plus className="size-3.5" /> 등록
+        <Plus className="size-3.5" aria-hidden="true" /> 고객 등록
       </Button>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>거래처 등록</DialogTitle>
+            <DialogTitle>고객 등록</DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="customer-create-name">거래처명 *</Label>
+              <Label htmlFor="customer-create-name">고객명 *</Label>
               <Input id="customer-create-name" value={form.name} onChange={(event) => set("name")(event.target.value)} autoFocus />
             </div>
             <div className="space-y-1.5">

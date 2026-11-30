@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { parseFollowUpDate, toKstInput, parseMailboxFolder, parseNaverEmail, parseMailReadIds, preserveMailReadState, type PrivateInboxView } from "@/lib/privateInboxPolicy";
+import { inboxMailboxStatus, parseFollowUpDate, toKstInput, parseMailboxFolder, parseNaverEmail, parseMailReadIds, preserveMailReadState, type PrivateInboxView } from "@/lib/privateInboxPolicy";
 import { mailToInboxItem, buildInquiryInbox } from "@/lib/inquiryInbox";
 
 describe("개인 통합 문의함 입력 경계", () => {
+  it("자동 수신 지연은 마지막 성공 기준, 수동 연결과 제공자 오류는 따로 표시한다", () => {
+    const now = new Date("2026-11-30T03:00:00Z");
+    const mailbox = { automatic: true, lastSuccessfulSyncAt: "2026-11-30T02:45:00Z", lastErrorCode: null };
+    expect(inboxMailboxStatus(mailbox, now)).toBe("delayed");
+    expect(inboxMailboxStatus({ ...mailbox, lastSuccessfulSyncAt: "2026-11-30T02:55:00Z" }, now)).toBe("received");
+    expect(inboxMailboxStatus({ ...mailbox, lastErrorCode: "connection_timeout" }, now)).toBe("error");
+    expect(inboxMailboxStatus({ ...mailbox, automatic: false }, now)).toBe("received");
+    expect(inboxMailboxStatus({ ...mailbox, lastSuccessfulSyncAt: null }, now)).toBe("waiting");
+  });
   it("늦게 도착한 목록 조회로 이미 확인한 메일이 미확인으로 되돌아가지 않는다", () => {
     const mail = { id: "m1", mailboxId: "a1", provider: "naver", accountEmail: "owner@naver.com", subject: "테스트", senderName: "발신인", senderEmail: "sender@example.com", body: "원문", receivedAt: "2026-11-13T01:00:00Z", readAt: "2026-11-18T00:00:00Z" };
     const previous: PrivateInboxView = { mailboxes: [], followUps: [], messages: [mail] };

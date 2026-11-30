@@ -26,7 +26,13 @@ export function toKstInput(value: Date): string {
 
 export interface InboxMailboxView {
   id: string; provider: string; email: string; folder: string;
-  lastSyncedAt: string | null; lastErrorCode: string | null;
+  lastSyncedAt: string | null; lastSuccessfulSyncAt: string | null; lastErrorCode: string | null; automatic: boolean;
+}
+export function inboxMailboxStatus(account: Pick<InboxMailboxView, "automatic" | "lastSuccessfulSyncAt" | "lastErrorCode">, now: Date): "error" | "waiting" | "delayed" | "received" {
+  if (account.lastErrorCode) return "error";
+  if (!account.lastSuccessfulSyncAt) return "waiting";
+  if (account.automatic && now.getTime() - new Date(account.lastSuccessfulSyncAt).getTime() >= 12 * 60_000) return "delayed";
+  return "received";
 }
 export interface InboxMailView {
   id: string; mailboxId: string; provider: string; accountEmail: string;

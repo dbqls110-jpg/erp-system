@@ -38,4 +38,15 @@ describe("project workspace navigation", () => {
     expect(html.match(/내일 다시 확인/g)).toHaveLength(1);
     expect(html).not.toContain('id="project-list-title"');
   });
+  it("keeps search visible while status and sort are in the closed filter panel", () => {
+    const html = renderToStaticMarkup(createElement(ProjectWorkspace, {
+      projects: [], attentionTasks: [], people: [], viewerId: "staff", today: "2026-11-20", canEdit: true, isAdmin: false,
+      filters: parseProjectFilters({}, 2026), filterControls: null, createControl: null,
+    }));
+    const disclosure = html.match(/<details[^>]*>[\s\S]*?<\/details>/)?.[0] ?? "";
+    expect(disclosure).not.toMatch(/<details[^>]*\bopen=/);
+    expect(disclosure).toContain("프로젝트 상태");
+    expect(disclosure).toContain("마감 가까운 순");
+    expect(html.replace(disclosure, "")).toContain("프로젝트명 또는 고유번호");
+  });
 });

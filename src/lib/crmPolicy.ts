@@ -4,6 +4,7 @@ export const CRM_STAGE_LABELS = { new: "신규", contacted: "상담 중", quote_
 export type CrmStage = keyof typeof CRM_STAGE_LABELS;
 export type CrmAttention = "overdue" | "today" | "unanswered" | "unscheduled";
 export type CrmDueItem = { id: string; title: string; nextContactOn: string; label: "연락 기한 지남" | "오늘 연락" };
+export type CrmChangeKind = "quote_sent" | "called" | "replied" | "schedule" | "won" | "closed" | "reassign";
 
 export function crmLeadHref(leadId: string) {
   const id = encodeURIComponent(leadId);
@@ -52,6 +53,7 @@ export function parseCrmChange(value: unknown) {
   const draft = input(value);
   if (typeof draft.version !== "number" || !Number.isSafeInteger(draft.version) || draft.version < 0 || draft.version >= 2147483647) throw new CrmInputError("새로고침 후 다시 시도해 주세요.");
   const shared = { leadId: id(draft.leadId), requestId: id(draft.requestId), version: draft.version, note: field(draft.note, 1200) };
+  if (draft.kind === "reassign") return { ...shared, kind: "reassign", ownerId: id(draft.ownerId) } as const;
   if (draft.kind === "won") return { ...shared, kind: "won", projectId: id(draft.projectId) } as const;
   if (draft.kind === "closed") return { ...shared, kind: "closed" } as const;
   const nextContactOn = date(draft.nextContactOn);

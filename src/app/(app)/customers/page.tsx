@@ -76,7 +76,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <PageIntro>고객·협력사 정보</PageIntro>
+        <PageIntro>고객 정보와 연결된 프로젝트를 확인합니다.</PageIntro>
         <div className="flex gap-2">
           <a href="/customers" className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-border bg-background px-3.5 text-[13px] font-semibold hover:bg-muted hover:text-foreground">
             <RefreshCw className="size-3.5" /> 새로고침
@@ -135,7 +135,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
           <div className="space-y-2 p-3 md:hidden">
             {rows.length === 0 ? (
               <EmptyState icon={<Building2 className="size-5" />}>
-                {hasFilters ? "검색 결과가 없습니다." : "아직 등록된 거래처가 없습니다."}
+                {hasFilters ? "검색 결과가 없습니다." : "아직 등록된 고객이 없습니다."}
                 {hasFilters && <a href="/customers" className="text-xs text-primary underline underline-offset-2">검색 조건 초기화</a>}
               </EmptyState>
             ) : rows.map((customer) => (
@@ -163,7 +163,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
               <TableHeader><TableRow className="bg-muted/40 hover:bg-muted/40"><TableHead className="whitespace-nowrap">회사명</TableHead><TableHead className="whitespace-nowrap">업종</TableHead><TableHead className="whitespace-nowrap">담당자</TableHead><TableHead className="whitespace-nowrap">연락처</TableHead><TableHead className="whitespace-nowrap">이메일</TableHead><TableHead className="whitespace-nowrap">분류</TableHead><TableHead className="whitespace-nowrap">상태</TableHead><TableHead className="whitespace-nowrap text-right">프로젝트</TableHead>{canEdit && <TableHead className="whitespace-nowrap">관리</TableHead>}</TableRow></TableHeader>
               <TableBody>
                 {rows.length === 0 ? (
-                   <TableRow><TableCell colSpan={canEdit ? 9 : 8} className="text-center"><EmptyState icon={<Building2 className="size-5" />}>{hasFilters ? "검색 결과가 없습니다." : "아직 등록된 거래처가 없습니다."}{hasFilters && <a href="/customers" className="mt-1 block text-xs text-primary underline underline-offset-2">검색 조건 초기화</a>}</EmptyState></TableCell></TableRow>
+                   <TableRow><TableCell colSpan={canEdit ? 9 : 8} className="text-center"><EmptyState icon={<Building2 className="size-5" />}>{hasFilters ? "검색 결과가 없습니다." : "아직 등록된 고객이 없습니다."}{hasFilters && <a href="/customers" className="mt-1 block text-xs text-primary underline underline-offset-2">검색 조건 초기화</a>}</EmptyState></TableCell></TableRow>
                 ) : rows.map((customer) => (
                   <TableRow key={customer.id} className="group transition-colors hover:bg-muted/30"><TableCell className="font-medium"><div className="flex flex-col items-start gap-2"><div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">{customer.name}<RecordNumber kind="customer" value={customer.recordNumber?.number} /></div><PartyQuotesDialog target={{ kind: "customer", id: customer.id }} name={customer.name} count={customer._count.quotes} canEdit={canEdit} /></div></TableCell><TableCell className="text-muted-foreground">{customer.industry ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.manager ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.phone ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.email ?? "-"}</TableCell><TableCell className="text-muted-foreground">{customer.category ?? "-"}</TableCell><TableCell><Badge variant="outline" className={toneBadgeClass(customer.status === "거래중" ? "green" : customer.status === "보류" ? "amber" : "gray")}>{customer.status}</Badge></TableCell><TableCell className="text-right tabular-nums text-muted-foreground">{customer.projects.length === 0 ? "-" : `프로젝트 ${customer.projects.length}건`}</TableCell>{canEdit && <TableCell><CustomerEditButton customer={customer} industries={industries} iconOnly /></TableCell>}</TableRow>
                 ))}

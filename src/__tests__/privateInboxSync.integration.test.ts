@@ -15,7 +15,7 @@ const message = () => ({ providerMessageId: "provider-message-one", subject: "ê°
 describe.skipIf(process.env.ERP_INBOX_DB_TEST !== "1")("private inbox automatic reception Â· actual isolated PostgreSQL", () => {
   beforeAll(async () => {
     const url = new URL(process.env.DATABASE_URL ?? "");
-    if (url.hostname !== "127.0.0.1" || url.port !== "55433" || url.pathname !== "/erp_cost_test") throw Error("Isolated database required");
+    if (url.hostname !== "127.0.0.1" || !["55433/erp_cost_test", "55437/erp_inbox_refinement_test"].includes(url.port + url.pathname)) throw Error("Isolated database required");
     await prisma.user.createMany({ data: [{ id: ownerId, email: "dbqls110@gmail.com", role: "admin" }, { id: otherId, email: `${prefix}@example.invalid`, role: "admin" }] });
     ready = true;
     await prisma.inboxMailbox.createMany({ data: [
@@ -31,7 +31,7 @@ describe.skipIf(process.env.ERP_INBOX_DB_TEST !== "1")("private inbox automatic 
     await prisma.user.update({ where: { id: ownerId }, data: { active: true } });
     await prisma.inboxFollowUp.deleteMany({ where: { ownerId } });
     await prisma.inboxMail.deleteMany({ where: { mailboxId: { in: ids } } });
-    await prisma.inboxMailbox.updateMany({ where: { id: { in: ids } }, data: { lastSyncedAt: null, lastErrorCode: null, leaseToken: null, leaseUntil: null, encryptedCredential: "fixture-not-a-real-credential" } });
+    await prisma.inboxMailbox.updateMany({ where: { id: { in: ids } }, data: { lastSyncedAt: null, lastSuccessfulSyncAt: null, lastErrorCode: null, leaseToken: null, leaseUntil: null, encryptedCredential: "fixture-not-a-real-credential" } });
   });
   afterAll(async () => {
     if (ready) { await prisma.inboxFollowUp.deleteMany({ where: { ownerId } }); await prisma.inboxMailbox.deleteMany({ where: { id: { in: ids } } }); await prisma.user.deleteMany({ where: { id: { in: [ownerId, otherId] } } }); }
@@ -72,6 +72,19 @@ describe.skipIf(process.env.ERP_INBOX_DB_TEST !== "1")("private inbox automatic 
     expect(await syncDuePrivateMailboxes()).toEqual({ checked: 2, synced: 1, skipped: 0, failed: 1 });
     expect(await prisma.inboxMailbox.findUniqueOrThrow({ where: { id: gmail } })).toMatchObject({ lastErrorCode: "connection_timeout", leaseToken: null });
     expect(await prisma.inboxMail.count({ where: { mailboxId: naver } })).toBe(1);
+  });
+  it("remembers the last confirmed sync after a later provider failure, even if no new mail was received", async () => {
+    m.read.mockResolvedValue([]);
+    expect(await syncMailboxForOwner({ id: gmail, ownerId, trigger: "automatic" })).toEqual({ kind: "synced", imported: 0 });
+    const successful = await prisma.inboxMailbox.findUniqueOrThrow({ where: { id: gmail } });
+    expect(successful.lastSuccessfulSyncAt).toBeInstanceOf(Date);
+    expect(successful.lastSuccessfulSyncAt).toEqual(successful.lastSyncedAt);
+    await prisma.inboxMailbox.update({ where: { id: gmail }, data: { lastSyncedAt: new Date(Date.now() - 10 * 60_000) } });
+    m.read.mockRejectedValue(Object.assign(Error("fixture unavailable"), { code: "ETIMEDOUT" }));
+    await expect(syncMailboxForOwner({ id: gmail, ownerId, trigger: "automatic" })).rejects.toThrow();
+    const failed = await prisma.inboxMailbox.findUniqueOrThrow({ where: { id: gmail } });
+    expect(failed.lastSuccessfulSyncAt).toEqual(successful.lastSuccessfulSyncAt);
+    expect(failed.lastErrorCode).toBe("connection_timeout");
   });
   it("disabling the owner or revoking inquiry access stops background receiving", async () => {
     await prisma.user.update({ where: { id: ownerId }, data: { active: false } });

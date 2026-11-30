@@ -1,23 +1,29 @@
-"use client";
+import Link from "next/link";
+import { financeHref, type FinancePeriod, type FinanceView } from "@/lib/financeView";
 
-import type { ReactNode } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+const financeTabs = [
+  { key: "budget", label: "예산·지출" },
+  { key: "net-income", label: "당기순이익" },
+  { key: "staff-spending", label: "인원별 사용 금액" },
+] as const;
 
 export function FinanceTabs({
-  budget,
-  netIncome,
+  period,
+  view,
+  showStaff,
 }: {
-  budget: ReactNode;
-  netIncome: ReactNode;
+  period: FinancePeriod;
+  view: FinanceView;
+  showStaff: boolean;
 }) {
   return (
-    <Tabs defaultValue="budget" className="space-y-4">
-      <TabsList className="h-9 rounded-[10px] bg-muted/50 p-1">
-        <TabsTrigger value="budget" className="rounded-[8px] px-3 text-[13px]">예산·지출</TabsTrigger>
-        <TabsTrigger value="net-income" className="rounded-[8px] px-3 text-[13px]">당기순이익</TabsTrigger>
-      </TabsList>
-      <TabsContent value="budget">{budget}</TabsContent>
-      <TabsContent value="net-income">{netIncome}</TabsContent>
-    </Tabs>
+    <nav aria-label="재무 보기" className="flex w-fit max-w-full flex-wrap gap-1 rounded-[10px] bg-muted/50 p-1">
+      {financeTabs.filter(({ key }) => key !== "staff-spending" || showStaff).map(({ key, label }) => (
+        <Link key={key} href={financeHref(period, key)} prefetch={false} aria-current={key === view ? "page" : undefined}
+          className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${key === view ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>
+          {label}
+        </Link>
+      ))}
+    </nav>
   );
 }

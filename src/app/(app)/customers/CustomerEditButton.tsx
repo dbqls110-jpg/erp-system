@@ -65,18 +65,18 @@ export function CustomerEditButton({ customer, industries, iconOnly = false }: {
 
   function handleSave() {
     if (!form.name.trim()) {
-      toast.error("거래처명을 입력해 주세요.");
+      toast.error("고객명을 입력해 주세요.");
       return;
     }
 
     startTransition(async () => {
       try {
         await updateCustomer(customer.id, form);
-        toast.success("거래처를 수정했습니다.");
+        toast.success("고객 정보를 수정했습니다.");
         handleOpenChange(false);
         router.refresh();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "거래처 수정에 실패했습니다.");
+        toast.error(error instanceof Error ? error.message : "고객 정보 수정에 실패했습니다.");
       }
     });
   }
@@ -98,11 +98,11 @@ export function CustomerEditButton({ customer, industries, iconOnly = false }: {
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>거래처 수정</DialogTitle>
+            <DialogTitle>고객 정보 수정</DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor={`customer-edit-name-${customer.id}`}>거래처명 *</Label>
+              <Label htmlFor={`customer-edit-name-${customer.id}`}>고객명 *</Label>
               <Input id={`customer-edit-name-${customer.id}`} value={form.name} onChange={(event) => set("name")(event.target.value)} autoFocus />
             </div>
             <div className="space-y-1.5">

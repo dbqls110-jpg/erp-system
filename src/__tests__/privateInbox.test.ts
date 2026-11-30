@@ -33,6 +33,17 @@ describe("통합 문의함 소유자 경계 · 서비스 단위 검증", () => {
     expect(mocks.mail.findMany.mock.calls[0][0].where).toEqual({ mailbox: { ownerId: "owner-a" } });
     expect(mocks.follow.findMany.mock.calls[0][0].where).toEqual({ ownerId: "owner-a" });
   });
+  it("저장된 HTML 메일을 ERP 표시용 본문으로 정리하되 문단과 내용은 보존한다", async () => {
+    const body = '<!-- Outlook --><html><head><title>템플릿 제목</title><style>.top { color: blue }</style></head><body><p>안녕하세요 &amp; 반갑습니다.</p><table><tr><td>대관료는 100만원입니다.</td></tr></table><img src="https://tracker.example.invalid/pixel"></body></html>';
+    mocks.mail.findMany.mockResolvedValue([{ id: "mail-1", mailboxId: "account-1", subject: "행사 문의", senderName: "고객", senderEmail: "guest@example.invalid", body, receivedAt: new Date("2026-11-17T07:00:00Z"), readAt: null, mailbox: { provider: "naver", email: "owner@example.invalid" } }]);
+    expect((await getPrivateInbox()).messages[0]?.body).toBe("안녕하세요 & 반갑습니다.\n\n대관료는 100만원입니다.");
+  });
+  it("고객 문의 모드에서는 개인 메일 본문과 사서함 DB를 읽지 않는다", async () => {
+    await getPrivateInbox("inquiries");
+    expect(mocks.mail.findMany).not.toHaveBeenCalled();
+    expect(mocks.mailbox.findMany).not.toHaveBeenCalled();
+    expect(mocks.follow.findMany.mock.calls[0][0].where).toEqual({ ownerId: "owner-a", NOT: { itemKey: { startsWith: "mail:" } } });
+  });
   it("남의 메일 ID에 연락 일정을 저장하지 못한다", async () => {
     mocks.mail.findFirst.mockResolvedValue(null);
     await expect(saveInboxFollowUp({ itemKey: "mail:other", dueAt: "2026-11-13T10:00", note: "", version: 0 })).rejects.toThrow("접근");

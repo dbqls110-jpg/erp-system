@@ -5,6 +5,8 @@ import { authOptions } from "@/lib/auth";
 import { requireEditAccess } from "@/lib/actionGuards";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { canManageStaffSpending } from "@/lib/staffSpending";
+import { parseStaffSpendingEstimate } from "@/lib/staffSpendingPolicy";
 
 export async function setBudget(formData: FormData) {
   const session = await getServerSession(authOptions);
@@ -43,4 +45,26 @@ export async function deleteExpense(id: string) {
   if (session?.user?.role !== "admin") throw new Error("Unauthorized");
   await prisma.expense.delete({ where: { id } });
   revalidatePath("/finance");
+}
+
+export async function saveStaffSpendingEstimate(_previous: { ok: boolean; message: string }, form: FormData) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !await canManageStaffSpending(session.user)) {
+      return { ok: false, message: "인원별 추정액을 수정할 권한이 없습니다." };
+    }
+    const draft = parseStaffSpendingEstimate(form);
+    if (!draft) return { ok: false, message: "대상 월·이름과 0 이상의 원 단위 금액을 확인해 주세요." };
+    const { month, staffKey, amount } = draft;
+    const updatedById = session.user.id;
+    await prisma.staffSpendingEstimate.upsert({
+      where: { month_staffKey: { month, staffKey } },
+      create: { month, staffKey, amount, updatedById },
+      update: { amount, updatedById },
+    });
+    revalidatePath("/finance");
+    return { ok: true, message: "추정 금액을 저장했습니다." };
+  } catch {
+    return { ok: false, message: "추정 금액을 저장하지 못했습니다. 새로고침 후 다시 시도해 주세요." };
+  }
 }

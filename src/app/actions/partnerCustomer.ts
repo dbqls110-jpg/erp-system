@@ -26,8 +26,8 @@ export async function createCustomer(data: {
   const allowedStatuses = new Set(["거래중", "보류", "종료"]);
   const category = data.category?.trim() || "고객사";
   const status = data.status?.trim() || "거래중";
-  if (!allowedCategories.has(category)) throw new Error("올바른 거래처 분류를 선택해주세요.");
-  if (!allowedStatuses.has(status)) throw new Error("올바른 거래처 상태를 선택해주세요.");
+  if (!allowedCategories.has(category)) throw new Error("올바른 고객 분류를 선택해 주세요.");
+  if (!allowedStatuses.has(status)) throw new Error("올바른 고객 상태를 선택해 주세요.");
 
   await prisma.customer.create({
     data: {

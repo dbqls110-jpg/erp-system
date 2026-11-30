@@ -7,17 +7,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { changeCrmLeadAction, registerCrmLeadAction, searchCrmProjectsAction } from "@/app/actions/crm";
-import type { CrmLeadView } from "@/lib/crm";
+import type { CrmAssignee, CrmLeadView } from "@/lib/crm";
+import type { CrmChangeKind } from "@/lib/crmPolicy";
+import { formatRecordNumber } from "@/lib/recordNumber";
 
-export type CrmEditorState = { kind: "create"; requestId: string } | { kind: "change"; requestId: string; lead: CrmLeadView };
+export type CrmEditorState = { kind: "create"; requestId: string } | { kind: "change"; requestId: string; lead: CrmLeadView; action: CrmChangeKind };
 type ProjectOption = Extract<Awaited<ReturnType<typeof searchCrmProjectsAction>>, { ok: true }>["items"][number];
 const control = "min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+const actionLabel = { quote_sent: "견적 보냄", called: "전화함", replied: "답변함", schedule: "다음 연락 잡기",
+  won: "수주 · 기존 프로젝트 연결", closed: "영업 종료", reassign: "담당 변경" } satisfies Record<CrmChangeKind, string>;
 
-export function CrmEditor({ state, today, canLink, onClose, onSave }: {
-  state: CrmEditorState; today: string; canLink: boolean; onClose: () => void; onSave: (message: string, created?: boolean) => void;
+export function CrmEditor({ state, today, assignees, onClose, onSave }: {
+  state: CrmEditorState; today: string; assignees: readonly CrmAssignee[]; onClose: () => void; onSave: (message: string, created?: boolean) => void;
 }) {
   const lead = state.kind === "change" ? state.lead : null;
-  const [kind, setKind] = useState(lead?.stage === "won" ? "won" : "quote_sent");
+  const kind = state.kind === "change" ? state.action : null;
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<ProjectOption[] | null>(null);
@@ -48,16 +52,16 @@ export function CrmEditor({ state, today, canLink, onClose, onSave }: {
       try {
         const result = !lead
           ? await registerCrmLeadAction({ kind: "manual", requestId: state.requestId, channel: read("channel"), title: read("title"), customerName: read("customerName"), phone: read("phone"), email: read("email") })
-          : await changeCrmLeadAction({ kind, requestId: state.requestId, leadId: lead.id, version: lead.version, happenedOn: read("happenedOn"), nextContactOn: read("nextContactOn"), projectId, note: read("note") });
+          : await changeCrmLeadAction({ kind, requestId: state.requestId, leadId: lead.id, version: lead.version, happenedOn: read("happenedOn"), nextContactOn: read("nextContactOn"), projectId, ownerId: read("ownerId"), note: read("note") });
         if (!result.ok) { setError(result.message); return; }
-        onSave(!lead ? "영업 건을 등록했습니다." : kind === "won" ? "수주를 기록하고 기존 프로젝트에 연결했습니다." : "영업 기록을 저장했습니다.", !lead);
+        onSave(!lead ? "영업 건을 등록했습니다." : kind === "won" ? "수주를 기록하고 기존 프로젝트에 연결했습니다." : kind === "reassign" ? "담당자를 변경했습니다. 다음 연락일은 그대로입니다." : "영업 기록을 저장했습니다.", !lead);
       } catch { setError("저장 결과를 확인할 수 없습니다. 같은 내용으로 다시 시도해 주세요."); }
     });
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
-      <DialogHeader><DialogTitle>{lead ? "연락 기록" : "전화·소개 등록"}</DialogTitle>
+      <DialogHeader><DialogTitle>{kind ? actionLabel[kind] : "전화·소개 등록"}</DialogTitle>
         <DialogDescription>{lead?.title ?? "전화나 소개로 들어온 영업 건을 직접 등록합니다."}</DialogDescription></DialogHeader>
       <form className="space-y-3" onSubmit={submit}>
         <fieldset className="min-w-0 space-y-3" disabled={pending}>
@@ -71,15 +75,17 @@ export function CrmEditor({ state, today, canLink, onClose, onSave }: {
             </div>
           </> : <>
             {(lead.phone || lead.email) && <p className="break-all text-xs text-muted-foreground">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>}
-            <div className="space-y-1.5"><Label htmlFor="crm-change-kind">기록 종류</Label><select className={control} id="crm-change-kind" value={kind} onChange={event => setKind(event.target.value)}>
-              {lead.stage !== "won" && <><option value="quote_sent">견적 보냄</option><option value="called">전화함</option><option value="replied">답변함</option><option value="schedule">다음 연락일 변경</option><option value="closed">영업 종료</option></>}
-              {canLink && <option value="won">수주 · 기존 프로젝트 연결</option>}
-            </select></div>
-            {kind === "won" ? <>
-              <div className="space-y-1.5"><Label htmlFor="crm-project-query">기존 프로젝트 검색</Label><div className="flex gap-2"><Input className="min-w-0" id="crm-project-query" value={query} onChange={event => { setQuery(event.target.value); }} maxLength={80} placeholder="프로젝트 이름…" />
+            {kind === "reassign" ? <div className="space-y-1.5">
+              <Label htmlFor="crm-new-assignee">새 담당자 *</Label>
+              <select id="crm-new-assignee" name="ownerId" className={control} required defaultValue="">
+                <option value="">선택해 주세요</option>{assignees.filter(person => person.id !== lead.ownerId).map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+              </select>
+              <p className="text-sm text-muted-foreground">다음 연락일은 유지되고, 새 담당자의 오늘 할 일에 표시됩니다.</p>
+            </div> : kind === "won" ? <>
+              <div className="space-y-1.5"><Label htmlFor="crm-project-query">기존 프로젝트 검색</Label><div className="flex gap-2"><Input className="min-w-0" id="crm-project-query" value={query} onChange={event => { setQuery(event.target.value); setOptions(null); setProjectId(""); }} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); if (!searching) search(); } }} disabled={searching} maxLength={80} placeholder="프로젝트 이름 또는 PJ 번호" />
                 <Button type="button" variant="outline" onClick={search} disabled={searching}>{searching ? "검색 중…" : "검색"}</Button></div></div>
               {options?.length ? <div className="space-y-1.5"><Label htmlFor="crm-project-id">연결할 프로젝트 *</Label><select className={control} id="crm-project-id" value={projectId} onChange={event => setProjectId(event.target.value)} required>
-                <option value="">선택해 주세요</option>{options.map(project => <option key={project.id} value={project.id}>{[project.name, project.company, project.eventDate || project.deadline].filter(Boolean).join(" · ")}</option>)}</select></div>
+                <option value="">선택해 주세요</option>{options.map(project => <option key={project.id} value={project.id}>{[project.recordNumber ? formatRecordNumber("project", project.recordNumber.number) : "", project.name, project.company, project.eventDate || project.deadline].filter(Boolean).join(" · ")}</option>)}</select></div>
                 : <p className="text-xs text-muted-foreground" role="status">{options ? "일치하는 프로젝트가 없습니다." : "검색어를 비우고 검색하면 최근 프로젝트를 보여줍니다."}</p>}
               <p className="text-xs text-muted-foreground">기존 프로젝트에만 연결합니다. 금액과 마감일은 변경하지 않습니다.</p>
             </> : kind === "closed" ? <p className="text-sm">종료를 저장하면 이 건이 후속 연락 목록에서 빠집니다.</p> : <div className="grid gap-2 sm:grid-cols-2">
@@ -92,7 +98,7 @@ export function CrmEditor({ state, today, canLink, onClose, onSave }: {
         </fieldset>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter><Button type="button" variant="outline" disabled={pending} onClick={onClose}>취소</Button>
-          <Button type="submit" disabled={pending || (!!lead && kind === "won" && !projectId)}>{pending ? "저장 중…" : !lead ? "영업 건 등록" : kind === "won" ? "수주 기록 및 연결" : kind === "closed" ? "영업 종료 저장" : "연락 기록 저장"}</Button></DialogFooter>
+          <Button type="submit" disabled={pending || (kind === "won" && !projectId)}>{pending ? "저장 중…" : !lead ? "영업 건 등록" : kind === "won" ? "수주 기록 및 연결" : kind === "closed" ? "영업 종료 저장" : kind === "reassign" ? "담당 변경 저장" : "연락 기록 저장"}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;

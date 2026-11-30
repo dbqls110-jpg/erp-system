@@ -4,15 +4,22 @@ import { simpleParser } from "mailparser";
 import { decryptFromStorage } from "@/lib/googleClient";
 import { MAILBOX_CALLBACK, MAIL_BODY_LIMIT, MAIL_IMPORT_LIMIT } from "@/lib/privateInboxPolicy";
 import { MailboxError, mailboxErrorCode } from "@/lib/mailboxErrors";
+import { EMPTY_MAIL_BODY, mailBodyText } from "@/lib/mailBodyText";
 
 export function mailboxOAuthClient() {
   return new google.auth.OAuth2({ clientId: process.env.AUTH_GOOGLE_ID, clientSecret: process.env.AUTH_GOOGLE_SECRET,
     redirectUri: MAILBOX_CALLBACK, transporterOptions: { timeout: 12_000, retry: false } });
 }
+function gmailBodyParts(part: gmail_v1.Schema$MessagePart | undefined, mime: "text/plain" | "text/html", depth = 0): string {
+  if (!part || depth > 24 || part.filename || part.mimeType === "message/rfc822"
+      || part.headers?.some(header => header.name?.toLowerCase() === "content-disposition" && /^\s*attachment\b/i.test(header.value ?? ""))) return "";
+  if (part.mimeType === mime && part.body?.data && part.body.data.length <= 3_000_000) {
+    return mailBodyText(Buffer.from(part.body.data, "base64url").toString("utf8"), mime === "text/html" ? "html" : "auto");
+  }
+  return part.parts?.map(child => gmailBodyParts(child, mime, depth + 1)).filter(Boolean).join("\n\n").slice(0, MAIL_BODY_LIMIT) ?? "";
+}
 export function gmailPlainText(part: gmail_v1.Schema$MessagePart | undefined): string {
-  if (!part) return "";
-  if (part.mimeType === "text/plain" && part.body?.data && part.body.data.length <= 3_000_000) return Buffer.from(part.body.data, "base64url").toString("utf8").slice(0, MAIL_BODY_LIMIT);
-  return part.parts?.map(gmailPlainText).filter(Boolean).join("\n").slice(0, MAIL_BODY_LIMIT) ?? "";
+  return gmailBodyParts(part, "text/plain") || gmailBodyParts(part, "text/html");
 }
 function naverClient(email: string, password: string) {
   return new ImapFlow({ host: "imap.naver.com", port: 993, secure: true,
@@ -58,7 +65,7 @@ async function readGmail(account: MailboxAccount, knownIds: ReadonlySet<string>)
       const parsed = await simpleParser(`From: ${from.replace(/[\r\n]/g, "")}\r\n\r\n`);
       return { providerMessageId: data.id, subject: headers.find(h => h.name?.toLowerCase() === "subject")?.value?.slice(0, 300) || "(제목 없음)",
         senderName: parsed.from?.value[0]?.name?.slice(0, 200) ?? "", senderEmail: parsed.from?.value[0]?.address?.slice(0, 254) ?? "",
-        body: gmailPlainText(data.payload) || "텍스트 본문이 없습니다. 원본 메일함에서 확인해 주세요.", receivedAt };
+        body: gmailPlainText(data.payload) || EMPTY_MAIL_BODY, receivedAt };
     }));
     for (const mail of batch) if (mail) output.push(mail);
   }
@@ -86,12 +93,12 @@ async function readNaver(account: MailboxAccount, knownIds: ReadonlySet<string>)
         const message = await client.fetchOne(uid, { uid: true, source: true, internalDate: true }, { uid: true });
         if (!message) continue;
         if (!message.source || !message.internalDate) continue;
-        const parsed = await simpleParser(message.source, { skipHtmlToText: false, skipTextToHtml: true, skipImageLinks: true });
+        const parsed = await simpleParser(message.source, { skipHtmlToText: true, skipTextToHtml: true, skipImageLinks: true });
         const receivedAt = new Date(message.internalDate);
         if (!Number.isFinite(receivedAt.getTime()) || receivedAt < since) continue;
         output.push({ providerMessageId: `${mailbox.uidValidity}:${message.uid}`, subject: parsed.subject?.slice(0, 300) || "(제목 없음)",
           senderName: parsed.from?.value[0]?.name?.slice(0, 200) ?? "", senderEmail: parsed.from?.value[0]?.address?.slice(0, 254) ?? "",
-          body: parsed.text?.slice(0, MAIL_BODY_LIMIT) || "텍스트 본문이 없습니다. 원본 메일함에서 확인해 주세요.", receivedAt });
+          body: mailBodyText(parsed.text ?? "") || (typeof parsed.html === "string" ? mailBodyText(parsed.html, "html") : "") || EMPTY_MAIL_BODY, receivedAt });
       }
       return output;
     } finally { lock.release(); }

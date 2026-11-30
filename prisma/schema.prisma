@@ -79,6 +79,7 @@ model InboxMailbox {
   folder              String
   encryptedCredential String
   lastSyncedAt        DateTime?
+  lastSuccessfulSyncAt DateTime?
   lastErrorCode       String?
   leaseToken          String?
   leaseUntil          DateTime?
@@ -321,6 +322,7 @@ enum CrmActivityKind {
   schedule
   won
   closed
+  reassign
 }
 
 model CrmLead {
@@ -359,6 +361,7 @@ model CrmActivity {
   happenedOn    String?
   nextContactOn String?
   projectId     String?
+  assignedOwnerId String?
   note          String
   recordedAt    DateTime        @default(now())
 
@@ -593,6 +596,18 @@ model Expense {
   @@index([userId, date])
   @@index([date])
   @@map("expenses")
+}
+
+/// 별도 월별 추정치. 지출·법인카드 승인 원장이나 순이익 계산에는 포함하지 않는다.
+model StaffSpendingEstimate {
+  month       String
+  staffKey    String
+  amount      Int
+  updatedById String
+  updatedAt   DateTime @updatedAt
+
+  @@id([month, staffKey])
+  @@map("staff_spending_estimates")
 }
 
 // ─── 회사 매출·매입 ───────────────────────────────────────

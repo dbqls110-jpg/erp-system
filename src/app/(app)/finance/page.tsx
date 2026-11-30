@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { getServerSession } from "next-auth";
+import { redirect } from "next/navigation";
 import { requireMenuAccess } from "@/lib/permissions";
 import { syncMissingMonthSheets } from "@/lib/financeSheet";
 import { authOptions } from "@/lib/auth";
@@ -18,6 +19,10 @@ import { calculateBudgetMetrics } from "@/lib/financeMetrics";
 import { FinanceTabs } from "./FinanceTabs";
 import { NetIncomeTable } from "./NetIncomeTable";
 import { fixedExpenseMonthWhere, monthKey, previousMonthKey } from "@/lib/fixedExpenseMonths";
+import { koreanCalendarParts, koreanDateKey } from "@/lib/dateFormat";
+import { financeHref, type FinanceView } from "@/lib/financeView";
+import { canManageStaffSpending } from "@/lib/staffSpending";
+import { StaffSpendingPanel } from "./StaffSpendingPanel";
 
 const categoryLabel: Record<string, string> = {
   rent: "임차료", salary: "인건비", telecom: "통신비",
@@ -33,11 +38,37 @@ const categoryColors: Record<string, string> = {
 export default async function FinancePage({
   searchParams,
 }: {
-  searchParams: Promise<{ year?: string; month?: string }>;
+  searchParams: Promise<{ year?: string; month?: string; tab?: string }>;
 }) {
   const params = await searchParams;
   const session = await getServerSession(authOptions);
-  await requireMenuAccess(session!.user.id, "finance", session!.user.role);
+  if (!session?.user?.id) redirect("/login");
+  await requireMenuAccess(session.user.id, "finance", session.user.role);
+
+  const now = new Date();
+  const current = koreanCalendarParts(now);
+  const year = typeof params.year === "string" && /^(20[0-9]{2}|2100)$/.test(params.year) ? Number(params.year) : current.year;
+  const month = typeof params.month === "string" && /^(0?[1-9]|1[0-2])$/.test(params.month) ? Number(params.month) : current.month;
+  const viewMonth = monthKey(year, month);
+  const period = { year, month };
+  const view: FinanceView = params.tab === "staff-spending" || params.tab === "net-income" ? params.tab : "budget";
+  const showStaff = await canManageStaffSpending(session.user);
+  const monthNav = <FinanceMonthNav year={year} month={month} currentYear={current.year} currentMonth={current.month} view={view} />;
+  const tabs = <FinanceTabs period={period} view={view} showStaff={showStaff} />;
+  if (view === "staff-spending") {
+    if (!showStaff) redirect(financeHref(period, "budget"));
+    const estimates = await prisma.staffSpendingEstimate.findMany({
+      where: { month: viewMonth }, select: { staffKey: true, amount: true, updatedAt: true },
+    });
+    return <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">월별 추정 사용액을 관리합니다.</p>
+        {monthNav}
+      </div>
+      {tabs}
+      <StaffSpendingPanel key={viewMonth} month={viewMonth} estimates={estimates} />
+    </div>;
+  }
 
   // 끝난 달의 재무를 시트로 옮긴다. 예전에는 관리자가 API 를 직접 호출해야만 그 달
   // 탭이 생겨서 7월과 8월이 통째로 비어 있었다. 사람이 기억해서 눌러야 하는
@@ -47,19 +78,15 @@ export default async function FinancePage({
   // 그 뒤로는 같은 달 안에서 몇 번을 열어도 구글을 두드리지 않는다.
   //
   // after() 로 응답을 보낸 뒤에 돌린다. 여기서 기다리면 구글 왕복만큼 화면이 늦게 뜬다.
-  if (session?.user.role !== "dot") after(async () => {
+  if (session.user.role !== "dot") after(async () => {
     try {
       await syncMissingMonthSheets();
     } catch (err) {
       console.error("[재무 시트 자동 생성 실패]", err);
     }
   });
-  const isAdmin = session?.user?.role === "admin";
-  const now = new Date();
-  const year = params.year ? parseInt(params.year) : now.getFullYear();
-  const month = params.month ? parseInt(params.month) : now.getMonth() + 1;
+  const isAdmin = session.user.role === "admin";
   const monthStr = String(month).padStart(2, "0");
-  const viewMonth = monthKey(year, month);
   const previousViewMonth = previousMonthKey(viewMonth);
   const [previousYearText, previousMonthText] = previousViewMonth.split("-");
   const previousYear = Number(previousYearText);
@@ -142,22 +169,17 @@ export default async function FinancePage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div><p className="mt-1 text-sm text-muted-foreground">월별 예산과 지출 내역을 관리합니다.</p></div>
         <div className="flex items-center gap-3 flex-wrap">
-          <FinanceMonthNav
-            year={year}
-            month={month}
-            currentYear={now.getFullYear()}
-            currentMonth={now.getMonth() + 1}
-          />
+          {monthNav}
           {isAdmin && <BudgetSetButton year={year} month={month} currentAmount={budget?.amount} />}
-          <ExpenseAddButton initialDate={`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`} />
+          <ExpenseAddButton initialDate={koreanDateKey(now)} />
         </div>
       </div>
 
-      <FinanceTabs
-        budget={
+      {tabs}
+      {view === "net-income" ? <NetIncomeTable projects={projects} /> : (
           <div className="space-y-4">
       {/* 요약 카드 */}
       <div className="grid grid-cols-1 gap-[14px] @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
@@ -266,9 +288,7 @@ export default async function FinancePage({
         </CardContent>
       </Card>
           </div>
-        }
-        netIncome={<NetIncomeTable projects={projects} />}
-      />
+      )}
     </div>
   );
 }

@@ -3,11 +3,12 @@ import type { Prisma } from "@prisma/client";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { canReviewInquiries } from "@/lib/inquiryAccess";
+import { canReviewInquiries, INQUIRY_REVIEWER_EMAILS } from "@/lib/inquiryAccess";
 import { canAccessMenu, canEditMenu } from "@/lib/permissions";
 import { getInquiries } from "@/lib/inquirySheet";
 import { inquiryKey } from "@/lib/inquiryNotificationKeys";
 import { projectWhereForViewer } from "@/lib/projectVisibility";
+import { parseRecordNumber } from "@/lib/recordNumber";
 import { CrmInputError, parseCrmRegistration, parseCrmChange, type CrmDueItem } from "@/lib/crmPolicy";
 
 const principalSelect = { id: true, email: true, name: true, role: true, active: true, isAgent: true, partnerId: true, customerId: true, venueId: true } satisfies Prisma.UserSelect;
@@ -34,6 +35,18 @@ const leadSelect = {
   quoteSentOn: true, lastNote: true, projectId: true,
 } satisfies Prisma.CrmLeadSelect;
 export type CrmLeadView = Prisma.CrmLeadGetPayload<{ select: typeof leadSelect }>;
+export type CrmAssignee = { id: string; name: string };
+
+async function crmAssignees(): Promise<CrmAssignee[]> {
+  const rows = await prisma.user.findMany({
+    where: { active: true, email: { in: [...INQUIRY_REVIEWER_EMAILS], mode: "insensitive" } },
+    select: principalSelect, orderBy: [{ name: "asc" }, { id: "asc" }],
+  });
+  const eligible = await Promise.all(rows.filter(canReviewInquiries).map(async user =>
+    await canAccessMenu(user.id, "inquiries") && await canEditMenu(user.id, "inquiries", user.role)
+      ? { id: user.id, name: user.name || "담당자" } : null));
+  return eligible.filter(user => user !== null);
+}
 
 export async function getCrmView() {
   const viewer = await requireCrmViewer();
@@ -41,7 +54,8 @@ export async function getCrmView() {
     prisma.crmLead.findMany({ select: leadSelect, orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
     canEditMenu(viewer.id, "inquiries", viewer.role), canAccessMenu(viewer.id, "projects"),
   ]);
-  return { items: canLink ? items : items.map(row => ({ ...row, projectId: null })), viewerId: viewer.id, canEdit, canLink: canLink && canEdit };
+  return { items: canLink ? items : items.map(row => ({ ...row, projectId: null })), viewerId: viewer.id, canEdit, canLink: canLink && canEdit,
+    assignees: canEdit ? await crmAssignees() : [] };
 }
 
 export async function getCrmToday(today: string): Promise<CrmDueItem[]> {
@@ -84,9 +98,10 @@ export async function searchCrmProjects(raw: unknown) {
   if (!await canAccessMenu(viewer.id, "projects")) throw new CrmInputError("프로젝트 조회 권한이 없습니다.");
   if (typeof raw !== "string" || raw.length > 80) throw new CrmInputError("프로젝트 검색어를 확인해 주세요.");
   const search = raw.trim();
+  const number = parseRecordNumber("project", search);
   return prisma.project.findMany({
-    where: { AND: [projectWhereForViewer(viewer), search ? { name: { contains: search, mode: "insensitive" } } : {}] },
-    select: { id: true, name: true, company: true, eventDate: true, deadline: true },
+    where: { AND: [projectWhereForViewer(viewer), number !== null ? { recordNumber: { is: { number } } } : search ? { name: { contains: search, mode: "insensitive" } } : {}] },
+    select: { id: true, name: true, company: true, eventDate: true, deadline: true, recordNumber: { select: { number: true } } },
     orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 30,
   });
 }
@@ -98,6 +113,9 @@ export async function changeCrmLead(value: unknown, today: string) {
   if ("happenedOn" in draft && draft.happenedOn > today) throw new CrmInputError("실제 연락 날짜는 오늘 이후일 수 없습니다.");
   if ("nextContactOn" in draft && "happenedOn" in draft && draft.nextContactOn && draft.nextContactOn < draft.happenedOn) throw new CrmInputError("다음 연락일은 실제 연락일보다 앞설 수 없습니다.");
   if (draft.kind === "won" && !await canAccessMenu(viewer.id, "projects")) throw new CrmInputError("프로젝트 조회 권한이 없습니다.");
+  if (draft.kind === "reassign" && (!await canAccessMenu(draft.ownerId, "inquiries") || !await canEditMenu(draft.ownerId, "inquiries"))) {
+    throw new CrmInputError("지정할 수 없는 담당자입니다.");
+  }
   return prisma.$transaction(async tx => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "crm_leads" WHERE "id" = ${draft.leadId} FOR UPDATE`;
     if (!locked.length) throw new CrmInputError("영업 건을 찾을 수 없습니다.");
@@ -106,11 +124,16 @@ export async function changeCrmLead(value: unknown, today: string) {
       if (replay.requestHash !== crmLeadHash) throw new CrmInputError("저장 요청이 변경됐습니다. 목록을 다시 불러와 주세요.");
       return { id: draft.leadId };
     }
-    const old = await tx.crmLead.findUniqueOrThrow({ where: { id: draft.leadId }, select: { stage: true, version: true, projectId: true, lastContactOn: true, quoteSentOn: true } });
+    const old = await tx.crmLead.findUniqueOrThrow({ where: { id: draft.leadId }, select: { stage: true, version: true, projectId: true, lastContactOn: true, quoteSentOn: true, ownerId: true } });
     if (old.version !== draft.version) throw new CrmInputError("다른 화면에서 변경했습니다. 새로고침 후 다시 확인해 주세요.");
     if (old.stage === "closed" || (old.stage === "won" && (draft.kind !== "won" || old.projectId))) throw new CrmInputError("이미 처리된 영업 건입니다.");
     let data: Prisma.CrmLeadUpdateInput;
-    if (draft.kind === "won") {
+    if (draft.kind === "reassign") {
+      const target = await tx.user.findUnique({ where: { id: draft.ownerId }, select: principalSelect });
+      if (!target || !canReviewInquiries(target)) throw new CrmInputError("지정할 수 없는 담당자입니다.");
+      if (target.id === old.ownerId) throw new CrmInputError("현재 담당자와 다른 사람을 선택해 주세요.");
+      data = { ownerId: target.id, ownerName: target.name || "담당자" };
+    } else if (draft.kind === "won") {
       const project = await tx.project.findFirst({ where: { AND: [{ id: draft.projectId }, projectWhereForViewer(viewer)] }, select: { id: true } });
       if (!project) throw new CrmInputError("연결할 기존 프로젝트를 확인해 주세요.");
       data = { stage: "won", project: { connect: { id: project.id } }, nextContactOn: null };
@@ -126,11 +149,11 @@ export async function changeCrmLead(value: unknown, today: string) {
         ...(draft.kind === "quote_sent" && (!old.quoteSentOn || draft.happenedOn < old.quoteSentOn) ? { quoteSentOn: draft.happenedOn } : {}),
       };
     }
-    await tx.crmLead.update({ where: { id: draft.leadId }, data: { ...data, ...(draft.note ? { lastNote: draft.note } : {}), version: { increment: 1 } } });
+    await tx.crmLead.update({ where: { id: draft.leadId }, data: { ...data, ...(draft.note && draft.kind !== "reassign" ? { lastNote: draft.note } : {}), version: { increment: 1 } } });
     await tx.crmActivity.create({ data: {
       id: draft.requestId, leadId: draft.leadId, kind: draft.kind, actorId: viewer.id, requestHash: crmLeadHash,
       happenedOn: "happenedOn" in draft ? draft.happenedOn : null, nextContactOn: "nextContactOn" in draft ? draft.nextContactOn : null,
-      projectId: draft.kind === "won" ? draft.projectId : null, note: draft.note,
+      projectId: draft.kind === "won" ? draft.projectId : null, assignedOwnerId: draft.kind === "reassign" ? draft.ownerId : null, note: draft.note,
     } });
     return { id: draft.leadId };
   });

@@ -26,4 +26,16 @@ describe("Gmail import remains label-only", () => {
     expect(await readMailboxMessages(account, new Set(["labeled"]))).toEqual([]);
     expect(m.get).not.toHaveBeenCalled();
   });
+  it("extracts HTML-only messages as readable text and ignores HTML attachments", async () => {
+    const encoded = (body: string) => Buffer.from(body).toString("base64url");
+    m.list.mockResolvedValue({ data: { messages: [{ id: "labeled" }] } });
+    m.get.mockResolvedValue({ data: {
+      id: "labeled", internalDate: String(Date.now()), labelIds: ["label-erp"],
+      payload: { mimeType: "multipart/mixed", parts: [
+        { mimeType: "text/html", filename: "attached.html", body: { data: encoded("<p>Not the body</p>") } },
+        { mimeType: "text/html", body: { data: encoded('<p>회신 부탁드립니다.</p><a href="https://example.invalid/schedule">행사 일정</a><img src="https://tracker.example.invalid/pixel">') } },
+      ] },
+    } });
+    expect((await readMailboxMessages(account))[0]?.body).toBe("회신 부탁드립니다.\n\n행사 일정 [https://example.invalid/schedule]");
+  });
 });

@@ -3,7 +3,7 @@
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Plus, Search, SlidersHorizontal, BarChart2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Search, SlidersHorizontal, BarChart2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RecordNumber } from "@/components/ui/record-number";
@@ -19,7 +19,8 @@ import { canRecheckTaskTomorrow, nextProjectTask, taskAttention, taskAttentionLa
 import { completeProjectTaskAction, recheckProjectTaskTomorrowAction } from "@/app/actions/projectTask";
 import { useVisiblePolling } from "@/lib/useVisiblePolling";
 import { cn } from "@/lib/utils";
-import { sortProjects, PROJECT_SORT_LABELS, type ProjectSort } from "@/lib/projectSort";
+import { sortProjects, PROJECT_SORT_LABELS } from "@/lib/projectSort";
+import { isProjectSort, PROJECT_SEARCH_LIMIT, useProjectDisplay } from "@/lib/projectDisplayPreferences";
 import { crmLeadHref, type CrmDueItem } from "@/lib/crmPolicy";
 
 export type WorkspaceProject = {
@@ -29,6 +30,7 @@ export type WorkspaceProject = {
 };
 export type AttentionTask = ProjectTask & { projectName: string; projectStatus: string; projectAssignee?: string | null };
 const statusLabels: Record<string, string> = { active: "진행 중", completed: "완료", on_hold: "보류", all: "전체" };
+const filterSelect = "h-11 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-10 sm:px-3";
 
 export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, today, canEdit, isAdmin, filters, filterControls, createControl, view = "projects", salesTasks = [], salesUnavailable = false }: {
   projects: WorkspaceProject[]; attentionTasks: AttentionTask[]; people: TaskPerson[]; viewerId: string; today: string;
@@ -36,8 +38,7 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
   salesTasks?: readonly CrmDueItem[]; salesUnavailable?: boolean;
 }) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<ProjectSort>("recent");
+  const { query, sort, update: updateDisplay } = useProjectDisplay(viewerId);
   const [scope, setScope] = useState("mine");
   const [editor, setEditor] = useState<TaskEditorState>({ kind: "closed" });
   const [pending, startTransition] = useTransition();
@@ -120,17 +121,34 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
     </section>}
     {view !== "today" && <section aria-labelledby="project-list-title" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-2"><div className="flex flex-wrap items-center gap-3"><h2 id="project-list-title" className="text-xl font-semibold tracking-tight sm:text-2xl">프로젝트</h2>
-          <label className="sr-only" htmlFor="workspace-project-status">프로젝트 상태</label>
-          <select id="workspace-project-status" value={filters.status} onChange={e => {
-            const value = e.target.value;
-            if (value === "active" || value === "completed" || value === "on_hold" || value === "all") router.push(projectFiltersHref({ ...filters, status: value }, view), { scroll: false });
-          }} className="h-9 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}{filters.status === value ? ` ${projects.length}` : ""}</option>)}</select>
-        </div><p className="text-sm leading-relaxed text-muted-foreground">프로젝트를 열면 견적서·파일·매출매입을 확인할 수 있습니다.</p></div>
-        <div className="flex flex-wrap items-center gap-2"><label className="relative"><Search size={16} aria-hidden="true" className="absolute left-3 top-3 text-muted-foreground" /><span className="sr-only">프로젝트 검색</span><input value={query} onChange={e => setQuery(e.target.value)} placeholder="프로젝트명 또는 고유번호" className="h-10 w-52 max-w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" /></label>{createControl}</div>
+        <div className="space-y-2">
+          <h2 id="project-list-title" className="text-xl font-semibold tracking-tight sm:text-2xl">프로젝트</h2>
+          <p className="hidden text-sm leading-relaxed text-muted-foreground sm:block">프로젝트를 열면 견적서·파일·매출매입을 확인할 수 있습니다.</p>
+        </div>
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+          <label className="relative min-w-40 flex-1 sm:w-52"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><span className="sr-only">프로젝트 검색</span><input type="search" value={query} maxLength={PROJECT_SEARCH_LIMIT} onChange={e => updateDisplay({ query: e.target.value })} onKeyDown={e => { if (e.key === "Escape" && query) { e.preventDefault(); updateDisplay({ query: "" }); } }} placeholder="프로젝트명 또는 고유번호" className="h-11 w-full rounded-lg border border-input bg-background pl-9 pr-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-10" /></label>
+          {createControl}
+        </div>
       </div>
-      <details className="rounded-lg border border-border"><summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring"><SlidersHorizontal size={15} /> 필터 <span className="font-normal text-muted-foreground">회사·연도·월</span>{filters.company !== "all" || filters.period.kind !== "all" ? <span className="text-rich-plum">조건 적용 중</span> : null}</summary><div className="space-y-3 border-t border-border p-3">{filterControls}<Link href="/projects/stats" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline underline-offset-4"><BarChart2 size={15} /> 프로젝트 통계</Link></div></details>
-      <div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-sm text-muted-foreground">조회 결과 {visibleProjects.length}개</p><label className="flex items-center gap-2 text-sm text-muted-foreground">정렬<select value={sort} onChange={e => { const value = e.target.value; if (value === "recent" || value === "deadline" || value === "name") setSort(value); }} className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">{Object.entries(PROJECT_SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
+      <details className="group rounded-lg border border-border">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+          <SlidersHorizontal size={15} aria-hidden="true" /> 필터·정렬
+          <span className="min-w-0 text-xs font-normal text-muted-foreground">{statusLabels[filters.status]} · {PROJECT_SORT_LABELS[sort]}{filters.company !== "all" || filters.period.kind !== "all" ? " · 기간·회사 조건 적용" : ""}</span>
+          <ChevronDown size={15} aria-hidden="true" className="ml-auto shrink-0 group-open:rotate-180" />
+        </summary>
+        <div className="space-y-3 border-t border-border p-3">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
+            <label className="grid min-w-0 gap-1.5 text-xs font-medium">프로젝트 상태<select value={filters.status} onChange={e => {
+              const value = e.target.value;
+              if (value === "active" || value === "completed" || value === "on_hold" || value === "all") router.push(projectFiltersHref({ ...filters, status: value }, view), { scroll: false });
+            }} className={filterSelect}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            <label className="grid min-w-0 gap-1.5 text-xs font-medium">정렬<select value={sort} onChange={e => { const value = e.target.value; if (isProjectSort(value)) updateDisplay({ sort: value }); }} className={filterSelect}>{Object.entries(PROJECT_SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          </div>
+          {filterControls}
+          <Link href="/projects/stats" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground underline underline-offset-4"><BarChart2 size={15} aria-hidden="true" /> 프로젝트 통계</Link>
+        </div>
+      </details>
+      <p role="status" className="text-sm text-muted-foreground">조회 결과 {visibleProjects.length}개</p>
       {view === "kanban" && <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">프로젝트 상세와 같은 할 일입니다. 날짜 미정 업무도 표시합니다.</p>{canEdit && <Button variant="outline" onClick={() => create()} disabled={!options.length}><Plus size={16} /> 할 일 추가</Button>}</div><ProjectTaskBoard tasks={visibleProjects.flatMap(project => project.tasks.map(task => ({ ...task, projectName: project.name })))} today={today} canEdit={canEdit} onEdit={edit} /></div>}
       {view === "projects" && (visibleProjects.length ? <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{visibleProjects.map(project => {
         const next = nextProjectTask(project.tasks), progress = getDisplayedProjectProgress(project.status, project.progress);

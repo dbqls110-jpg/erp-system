@@ -31,4 +31,10 @@ describe("Naver background receiving remains read-only and incremental", () => {
     m.validity = BigInt(89);
     expect((await readMailboxMessages(account, new Set(["88:1", "88:2"]))).map(row => row.providerMessageId).sort()).toEqual(["89:1", "89:2"]);
   });
+  it("reads HTML-only Naver messages as text without layout or tracking images", async () => {
+    m.fetchOne.mockImplementation(async (uid: number) => ({
+      uid, source: Buffer.from('From: Fixture <sender@example.invalid>\r\nSubject: Fixture\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>.heading { color: red }</style></head><body><img src="https://tracker.example.invalid/pixel"><p>행사 내용</p><p>금요일 &amp; 토요일</p></body></html>'), internalDate: new Date(),
+    }));
+    expect((await readMailboxMessages(account))[0]?.body).toBe("행사 내용\n\n금요일 & 토요일");
+  });
 });
