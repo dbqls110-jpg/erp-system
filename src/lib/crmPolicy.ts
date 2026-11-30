@@ -1,0 +1,65 @@
+export class CrmInputError extends Error {}
+
+export const CRM_STAGE_LABELS = { new: "신규", contacted: "상담 중", quote_sent: "견적 발송", won: "수주", closed: "종료" };
+export type CrmStage = keyof typeof CRM_STAGE_LABELS;
+export type CrmAttention = "overdue" | "today" | "unanswered" | "unscheduled";
+export type CrmDueItem = { id: string; title: string; nextContactOn: string; label: "연락 기한 지남" | "오늘 연락" };
+
+export function crmLeadHref(leadId: string) {
+  const id = encodeURIComponent(leadId);
+  return `/inquiries?view=crm&lead=${id}#crm-row-${id}`;
+}
+
+export function crmAttention(row: { stage: CrmStage; nextContactOn: string | null }, today: string): CrmAttention | null {
+  if (row.stage === "won" || row.stage === "closed") return null;
+  if (row.nextContactOn) return row.nextContactOn < today ? "overdue" : row.nextContactOn === today ? "today" : null;
+  return row.stage === "new" ? "unanswered" : "unscheduled";
+}
+
+function input(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new CrmInputError("입력 내용을 확인해 주세요.");
+  return { ...value };
+}
+function field(value: unknown, max: number, required = false): string {
+  if (typeof value !== "string" || value.length > max || (required && !value.trim())) throw new CrmInputError("필수 항목과 글자 수를 확인해 주세요.");
+  return value.trim();
+}
+function id(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(value)) throw new CrmInputError("선택한 항목을 다시 확인해 주세요.");
+  return value;
+}
+function date(value: unknown, required = false): string | null {
+  if (!required && (value === null || value === "")) return null;
+  if (typeof value !== "string" || !/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(value)) throw new CrmInputError("올바른 날짜를 선택해 주세요.");
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) throw new CrmInputError("올바른 날짜를 선택해 주세요.");
+  return value;
+}
+
+export function parseCrmRegistration(value: unknown) {
+  const draft = input(value);
+  if (draft.kind === "website") {
+    if (typeof draft.sourceKey !== "string" || !/^customer:[a-f0-9]{64}$/.test(draft.sourceKey)) throw new CrmInputError("원본 홈페이지 문의를 확인해 주세요.");
+    return { kind: "website", sourceKey: draft.sourceKey } as const;
+  }
+  if (draft.kind !== "manual" || (draft.channel !== "phone" && draft.channel !== "referral")) throw new CrmInputError("전화 또는 소개를 선택해 주세요.");
+  const email = field(draft.email, 254);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new CrmInputError("이메일 주소를 확인해 주세요.");
+  return { kind: "manual", channel: draft.channel, requestId: id(draft.requestId), title: field(draft.title, 160, true), customerName: field(draft.customerName, 120), phone: field(draft.phone, 40), email } as const;
+}
+
+export function parseCrmChange(value: unknown) {
+  const draft = input(value);
+  if (typeof draft.version !== "number" || !Number.isSafeInteger(draft.version) || draft.version < 0 || draft.version >= 2147483647) throw new CrmInputError("새로고침 후 다시 시도해 주세요.");
+  const shared = { leadId: id(draft.leadId), requestId: id(draft.requestId), version: draft.version, note: field(draft.note, 1200) };
+  if (draft.kind === "won") return { ...shared, kind: "won", projectId: id(draft.projectId) } as const;
+  if (draft.kind === "closed") return { ...shared, kind: "closed" } as const;
+  const nextContactOn = date(draft.nextContactOn);
+  if (draft.kind === "schedule") return { ...shared, kind: "schedule", nextContactOn } as const;
+  if (draft.kind === "quote_sent" || draft.kind === "called" || draft.kind === "replied") {
+    const happenedOn = date(draft.happenedOn, true);
+    if (!happenedOn) throw new CrmInputError("실제 연락 날짜를 입력해 주세요.");
+    return { ...shared, kind: draft.kind, happenedOn, nextContactOn } as const;
+  }
+  throw new CrmInputError("연락 종류를 확인해 주세요.");
+}

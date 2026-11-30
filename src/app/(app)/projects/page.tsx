@@ -14,6 +14,8 @@ import { koreanCalendarParts, currentKoreanDateKey } from "@/lib/dateFormat";
 import { ProjectSearchFilters } from "./ProjectSearchFilters";
 import { PROJECT_TASK_SELECT, listTaskPeople, projectTaskDto, listProjectAttentionTasks } from "@/lib/projectTasks";
 import { ProjectWorkspace } from "./ProjectWorkspace";
+import { getCrmToday } from "@/lib/crm";
+import { canReviewInquiries } from "@/lib/inquiryAccess";
 
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<ProjectSearchParams> }) {
   const params = await searchParams;
@@ -33,18 +35,19 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const canEdit = await canEditMenu(session.user.id, "projects", session.user.role);
   const today = currentKoreanDateKey();
   const view = parseProjectWorkspaceView(params.view);
-  const [projects, attention, people] = await Promise.all([
+  const [projects, attention, people, sales] = await Promise.all([
     prisma.project.findMany({ where, select: {
       id: true, name: true, status: true, progress: true, company: true, client: true, deadline: true, assignee: true, workScope: true,
       checklistItems: { select: PROJECT_TASK_SELECT, orderBy: [{ order: "asc" }, { id: "asc" }] },
     }, orderBy: { createdAt: "desc" } }),
     listProjectAttentionTasks(today),
     canEdit ? listTaskPeople() : Promise.resolve([]),
+    view === "today" && canReviewInquiries(session.user) ? getCrmToday(today).catch(() => null) : [],
   ]);
   return <ProjectWorkspace view={view} projects={projects.map(project => {
     const { checklistItems, ...summary } = project;
     return { ...summary, tasks: checklistItems.map(projectTaskDto) };
-  })} attentionTasks={attention}
+  })} attentionTasks={attention} salesTasks={sales ?? []} salesUnavailable={sales === null}
     people={people} viewerId={session.user.id} today={today} canEdit={canEdit} isAdmin={session.user.role === "admin"}
     filters={filters} filterControls={<ProjectSearchFilters filters={filters} view={view} />} createControl={canEdit ? <ProjectCreateButton people={people} /> : null} />;
 }

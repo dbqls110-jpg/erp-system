@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { CalendarDays, ChevronLeft, ChevronRight, Inbox, Mail, Phone, UserRound } from "lucide-react";
@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createProjectFromInquiry, updateInquiryMemo, updateInquiryStage } from "@/app/actions/inquiries";
+import { registerCrmLeadAction } from "@/app/actions/crm";
 import {
   formatInquiryMonth,
   formatCurrentDateTime,
@@ -65,8 +66,9 @@ const STAGE_STYLES: Record<InquiryStage, { dot: string; badge: string; header: s
 };
 
 interface Props {
-  initialInquiries: InquiryRecord[];
+  initialInquiries: Array<InquiryRecord & { inboxKey?: string }>;
   canEdit: boolean;
+  onOpenCrm?: (id: string) => void;
 }
 
 function displayDate(value: string): string {
@@ -87,7 +89,18 @@ function suggestedProjectName(inquiry: InquiryRecord): string {
   return [inquiry.name, inquiry.rentalType].filter(Boolean).join(" ") || "새 프로젝트";
 }
 
-export function InquiriesKanban({ initialInquiries, canEdit }: Props) {
+export function InquiriesKanban({ initialInquiries, canEdit, onOpenCrm }: Props) {
+  const [crmPending, startCrm] = useTransition();
+  function registerCrm(sourceKey: string) {
+    if (crmPending) return;
+    startCrm(async () => {
+      try {
+        const result = await registerCrmLeadAction({ kind: "website", sourceKey });
+        if (!result.ok) { toast.error(result.message); return; }
+        onOpenCrm?.(result.id);
+      } catch { toast.error("영업 기록을 확인하지 못했습니다. 다시 시도해 주세요."); }
+    });
+  }
   const [inquiries, setInquiries] = useState(initialInquiries);
   const [now, setNow] = useState(() => new Date());
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -466,6 +479,9 @@ export function InquiriesKanban({ initialInquiries, canEdit }: Props) {
               </div>
               {canEdit && (
                 <DialogFooter>
+                  {onOpenCrm && selected.inboxKey && selected.status !== "종료" && <Button type="button" variant="outline" disabled={crmPending} onClick={() => { if (selected.inboxKey) registerCrm(selected.inboxKey); }}>
+                    {crmPending ? "등록 확인 중…" : "영업 건 등록"}
+                  </Button>}
                   <Button type="button" onClick={() => void saveMemo()} disabled={memoSaving}>
                     {memoSaving ? "저장 중..." : "메모 저장"}
                   </Button>

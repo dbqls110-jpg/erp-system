@@ -9,12 +9,30 @@ import { Suspense } from "react";
 import { InquiryEmailSettings } from "@/components/InquiryEmailSettings";
 import { isInquiryEmailOwner } from "@/lib/inquiryEmailPolicy";
 import { inquiryKey } from "@/lib/inquiryNotificationKeys";
+import { getCrmView } from "@/lib/crm";
+import { currentKoreanDateKey } from "@/lib/dateFormat";
+import { CrmWorkspace } from "./CrmWorkspace";
+import Link from "next/link";
 
-export default async function InquiriesPage({ searchParams }: { searchParams: Promise<{ mail?: string; inbox?: string }> }) {
+export default async function InquiriesPage({ searchParams }: { searchParams: Promise<{ mail?: string; inbox?: string; view?: string; lead?: string }> }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) redirect("/login");
   await requireMenuAccess(session.user.id, "inquiries", session.user.role);
-  const { mail: mailResult, inbox: inboxResult } = await searchParams;
+  const { mail: mailResult, inbox: inboxResult, view, lead } = await searchParams;
+  if (view === "crm") {
+    const focusLead = typeof lead === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(lead) ? lead : undefined;
+    const state = await getCrmView().catch(() => null);
+    return <div className="space-y-4">
+      <nav aria-label="문의 보기 선택" className="inline-flex flex-wrap gap-0.5 rounded-[10px] bg-muted p-[3px]">
+        {([["unified", "통합 보기"], ["customer", "고객 문의"], ["space-registration", "공간 등록"], ["space-rental", "공간대관"]] as const).map(([key, label]) =>
+          <Link key={key} href={`/inquiries?view=${key}`} className="inline-flex min-h-10 items-center rounded-lg px-3.5 py-1.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{label}</Link>)}
+        <span aria-current="page" className="inline-flex min-h-10 items-center rounded-lg bg-background px-3.5 py-1.5 text-[13px] font-semibold shadow-xs">영업 관리</span>
+      </nav>
+      {state ? <CrmWorkspace key={focusLead ?? "crm"} {...state} today={currentKoreanDateKey()} initialLead={focusLead} />
+        : <p role="alert" className="rounded-lg border border-border px-4 py-3 text-sm text-destructive">영업 목록을 불러오지 못했습니다. 권한을 확인하거나 다시 열어 주세요.</p>}
+    </div>;
+  }
+  const initialView = view === "customer" || view === "space-registration" || view === "space-rental" ? view : "unified";
 
   const [snapshot, canEdit] = await Promise.all([
     getInquiryNotificationSnapshot(),
@@ -58,6 +76,8 @@ export default async function InquiriesPage({ searchParams }: { searchParams: Pr
         </p>
       </div>
       <InquiriesWorkspace
+        key={initialView}
+        initialView={initialView}
         initialInquiries={inquiriesWithProjectIds}
         initialSpaceRegistrations={spaceRegistrations.map(row => ({ ...row, inboxKey: inquiryKey("space-registration", row.identity) }))}
         initialSpaceRentals={spaceRentalsWithProjectIds}

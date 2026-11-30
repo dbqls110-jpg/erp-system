@@ -294,8 +294,75 @@ model Project {
   uploadRecoveries ProjectUploadRecovery[]
   contactState     ProjectContactState?
   contactLogs      ProjectContactLog[]
+  crmLeads         CrmLead[]
 
   @@map("projects")
+}
+
+enum CrmSource {
+  website
+  phone
+  referral
+}
+
+enum CrmStage {
+  new
+  contacted
+  quote_sent
+  won
+  closed
+}
+
+enum CrmActivityKind {
+  replied
+  called
+  quote_sent
+  schedule
+  won
+  closed
+}
+
+model CrmLead {
+  id            String    @id @default(cuid())
+  source        CrmSource
+  sourceKey     String?   @unique
+  title         String
+  customerName  String
+  phone         String
+  email         String
+  ownerId       String
+  ownerName     String
+  stage         CrmStage  @default(new)
+  version       Int       @default(0)
+  nextContactOn String?
+  lastContactOn String?
+  quoteSentOn   String?
+  lastNote      String    @default("")
+  projectId     String?
+  project       Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  activities    CrmActivity[]
+  createdAt     DateTime  @default(now())
+
+  @@index([ownerId, stage, nextContactOn])
+  @@index([projectId])
+  @@map("crm_leads")
+}
+
+model CrmActivity {
+  id            String          @id
+  leadId        String
+  lead          CrmLead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  kind          CrmActivityKind
+  actorId       String
+  requestHash   String
+  happenedOn    String?
+  nextContactOn String?
+  projectId     String?
+  note          String
+  recordedAt    DateTime        @default(now())
+
+  @@index([leadId, recordedAt])
+  @@map("crm_activities")
 }
 
 model ProjectContactState {

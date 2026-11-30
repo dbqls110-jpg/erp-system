@@ -18,6 +18,7 @@ import { currentKoreanDateKey } from "@/lib/dateFormat";
 import { listProjectAttentionTasks } from "@/lib/projectTasks";
 import { todayProjectTasks } from "@/lib/projectTaskPolicy";
 import { DashboardTodayTasks } from "@/components/projects/DashboardTodayTasks";
+import { getCrmToday } from "@/lib/crm";
 
 export default async function DashboardPage() {
   const today = format(new Date(), "yyyy-MM-dd");
@@ -74,7 +75,7 @@ export default async function DashboardPage() {
   // 근태 쿼리 2개 → 1개로 통합 (today 포함 이번달 전체)
   const venueWeek = getVenueWeekRange(now);
   const taskToday = currentKoreanDateKey();
-  const [monthlyAttendance, activeProjects, budget, expenses, upcomingEvents, leaveBalance, fixedExpenses, venueKpiRows, attentionTasks] = await Promise.all([
+  const [monthlyAttendance, activeProjects, budget, expenses, upcomingEvents, leaveBalance, fixedExpenses, venueKpiRows, attentionTasks, sales] = await Promise.all([
     prisma.attendance.findMany({
       where: { userId: viewer.id, date: { gte: monthStart, lte: today } },
       select: { date: true, clockIn: true, clockOut: true },
@@ -112,6 +113,7 @@ export default async function DashboardPage() {
       ? getHostRegisteredSpacesForWeek(venueWeek.startDate, venueWeek.endDate).catch(() => null)
       : null,
     canSee("projects") ? listProjectAttentionTasks(taskToday, viewer.id) : [],
+    canSee("inquiries") ? getCrmToday(taskToday).catch(() => null) : [],
   ]);
 
   const attendance = monthlyAttendance.find((r) => r.date === today) ?? null;
@@ -218,7 +220,7 @@ export default async function DashboardPage() {
         ))}
       </div>
 
-      {canSee("projects") && <DashboardTodayTasks tasks={todayProjectTasks(attentionTasks, taskToday, viewer.id)} today={taskToday} />}
+      {(canSee("projects") || canSee("inquiries")) && <DashboardTodayTasks tasks={todayProjectTasks(attentionTasks, taskToday, viewer.id)} today={taskToday} sales={sales ?? []} salesUnavailable={sales === null} showProjects={canSee("projects")} />}
 
       {upcomingEvents.length > 0 && (
         <Card className="rounded-[12px] border border-border py-0 shadow-none dark:bg-card">

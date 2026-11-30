@@ -18,6 +18,7 @@ import { completeProjectTaskAction, recheckProjectTaskTomorrowAction } from "@/a
 import { useVisiblePolling } from "@/lib/useVisiblePolling";
 import { cn } from "@/lib/utils";
 import { sortProjects, PROJECT_SORT_LABELS, type ProjectSort } from "@/lib/projectSort";
+import { crmLeadHref, type CrmDueItem } from "@/lib/crmPolicy";
 
 export type WorkspaceProject = {
   id: string; name: string; status: string; progress: number; company: string | null; client: string | null;
@@ -26,9 +27,10 @@ export type WorkspaceProject = {
 export type AttentionTask = ProjectTask & { projectName: string; projectStatus: string; projectAssignee?: string | null };
 const statusLabels: Record<string, string> = { active: "진행 중", completed: "완료", on_hold: "보류", all: "전체" };
 
-export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, today, canEdit, isAdmin, filters, filterControls, createControl, view = "projects" }: {
+export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, today, canEdit, isAdmin, filters, filterControls, createControl, view = "projects", salesTasks = [], salesUnavailable = false }: {
   projects: WorkspaceProject[]; attentionTasks: AttentionTask[]; people: TaskPerson[]; viewerId: string; today: string;
   canEdit: boolean; isAdmin: boolean; filters: ProjectListFilters; filterControls: ReactNode; createControl: ReactNode; view?: ProjectWorkspaceView;
+  salesTasks?: readonly CrmDueItem[]; salesUnavailable?: boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -66,17 +68,24 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
   }
   return <div className="space-y-9 pb-4">
     <nav aria-label="프로젝트 보기" className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-      {([["projects", "프로젝트"], ["today", "오늘 할 일"], ["kanban", "칸반"]] as const).map(([value, label]) => <Button key={value} variant={view === value ? "default" : "ghost"} aria-pressed={view === value} onClick={() => router.push(projectFiltersHref(filters, value), { scroll: false })}>{label}{value === "today" && focused.length > 0 ? ` ${focused.length}` : ""}</Button>)}
+      {([["projects", "프로젝트"], ["today", "오늘 할 일"], ["kanban", "칸반"]] as const).map(([value, label]) => <Button key={value} variant={view === value ? "default" : "ghost"} aria-pressed={view === value} onClick={() => router.push(projectFiltersHref(filters, value), { scroll: false })}>{label}{value === "today" && focused.length + salesTasks.length > 0 ? ` ${focused.length + salesTasks.length}` : ""}</Button>)}
     </nav>
     {view === "today" && <section aria-labelledby="today-tasks-title" className="space-y-4" aria-busy={pending}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="today-tasks-title" className="flex items-center gap-2.5 text-xl font-semibold tracking-tight sm:text-2xl">오늘 챙길 일 <span className="rounded-lg bg-deep-violet/10 px-2.5 py-0.5 text-base tabular-nums text-rich-plum dark:text-violet-200">{focused.length}</span></h2>
+        <h2 id="today-tasks-title" className="flex items-center gap-2.5 text-xl font-semibold tracking-tight sm:text-2xl">오늘 챙길 일 <span className="rounded-lg bg-deep-violet/10 px-2.5 py-0.5 text-base tabular-nums text-rich-plum dark:text-violet-200">{focused.length + salesTasks.length}</span></h2>
         <div className="flex gap-2">
           <label className="sr-only" htmlFor="task-scope">오늘 할 일 범위</label>
           <select id="task-scope" value={scope} onChange={e => setScope(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="mine">내 업무</option><option value="all">전체 직원</option></select>
           {canEdit && <Button onClick={() => create()} disabled={!options.length} className="gap-1.5 bg-deep-violet text-white hover:bg-rich-plum"><Plus size={16} /> 할 일 추가</Button>}
         </div>
       </div>
+      {salesUnavailable && <p role="status" className="text-sm text-muted-foreground">영업 연락을 불러오지 못했습니다. 문의의 영업 관리에서 다시 확인해 주세요.</p>}
+      {salesTasks.length > 0 && <section aria-labelledby="sales-followups-title" className="rounded-xl border border-border">
+        <h3 id="sales-followups-title" className="border-b border-border px-4 py-2.5 text-base font-semibold">내 영업 후속 연락 <span className="ml-1 text-sm tabular-nums text-muted-foreground">{salesTasks.length}</span></h3>
+        <ul className="divide-y divide-border">{salesTasks.map(task => <li key={task.id}><Link href={crmLeadHref(task.id)} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">
+          <span className="min-w-0 break-words font-medium">{task.title}</span><span className={task.label === "연락 기한 지남" ? "text-destructive" : "text-muted-foreground"}>{task.label}</span>
+        </Link></li>)}</ul>
+      </section>}
       {focused.length ? TODAY_TASK_GROUPS.map(group => {
         const tasks = focused.filter(task => todayTaskGroup(task, today) === group.id);
         if (!tasks.length) return null;
@@ -102,7 +111,7 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
             </li>
           ))}</ul>
         </section>;
-      }) : <div className="rounded-xl border border-border px-5 py-7"><p className="text-sm font-medium">{scope === "mine" ? "오늘 확인할 내 업무가 없습니다." : "오늘 확인할 업무가 없습니다."}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">담당자와 마감일 또는 확인일을 지정하면 이곳에 모입니다. 날짜 미정 업무는 프로젝트·칸반에서 확인하세요.</p></div>}
+      }) : !salesTasks.length && <div className="rounded-xl border border-border px-5 py-7"><p className="text-sm font-medium">{scope === "mine" ? "오늘 확인할 내 업무가 없습니다." : "오늘 확인할 업무가 없습니다."}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">담당자와 마감일 또는 확인일을 지정하면 이곳에 모입니다. 날짜 미정 업무는 프로젝트·칸반에서 확인하세요.</p></div>}
     </section>}
     {view !== "today" && <section aria-labelledby="project-list-title" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
