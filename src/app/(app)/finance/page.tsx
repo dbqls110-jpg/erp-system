@@ -58,11 +58,12 @@ export default async function FinancePage({
   if (view === "staff-spending") {
     if (!showStaff) redirect(financeHref(period, "budget"));
     const estimates = await prisma.staffSpendingEstimate.findMany({
-      where: { month: viewMonth }, select: { staffKey: true, amount: true, updatedAt: true },
+      where: { month: { gte: monthKey(year, 1), lte: monthKey(year, 12) } },
+      select: { staffKey: true, month: true, amount: true, updatedAt: true },
     });
     return <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">월별 추정 사용액을 관리합니다.</p>
+        <p className="text-sm text-muted-foreground">연간 사용액을 확인하고 선택한 달의 추정액을 수정합니다.</p>
         {monthNav}
       </div>
       {tabs}

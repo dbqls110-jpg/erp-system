@@ -24,7 +24,7 @@ export default async function InquiriesPage({ searchParams }: { searchParams: Pr
     const state = await getCrmView().catch(() => null);
     return <div className="space-y-4">
       <nav aria-label="문의 보기 선택" className="inline-flex flex-wrap gap-0.5 rounded-[10px] bg-muted p-[3px]">
-        {([["unified", "문의 현황"], ["customer", "고객 문의"], ["mail", "내 메일"], ["space-registration", "공간 등록"], ["space-rental", "공간대관"]] as const).map(([key, label]) =>
+        {([["unified", "문의 현황"], ["customer", "고객 문의"], ["space-registration", "공간 등록"], ["space-rental", "공간대관"]] as const).map(([key, label]) =>
           <Link key={key} href={`/inquiries?view=${key}`} className="inline-flex min-h-10 items-center rounded-lg px-3.5 py-1.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{label}</Link>)}
         <span aria-current="page" className="inline-flex min-h-10 items-center rounded-lg bg-background px-3.5 py-1.5 text-[13px] font-semibold shadow-xs">영업 관리</span>
       </nav>

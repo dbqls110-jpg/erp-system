@@ -11,7 +11,7 @@ import {
   summarizeCompanyFinanceRecords,
   type CompanyFinanceRecord,
 } from "@/lib/companyFinance";
-import { companyFinanceFilterLabel, companyFinanceWhere, parseCompanyFinanceFilters, type CompanyFinanceSearchParams } from "@/lib/companyFinanceFilters";
+import { COMPANY_FINANCE_TYPES, companyFinanceFilterLabel, companyFinanceWhere, parseCompanyFinanceFilters, type CompanyFinanceSearchParams } from "@/lib/companyFinanceFilters";
 import { CompanyFinanceFilters } from "./CompanyFinanceFilters";
 import { CompanyFinanceYearNav } from "./CompanyFinanceYearNav";
 import { CompanyFinanceEntryForm } from "./CompanyFinanceEntryForm";
@@ -103,8 +103,11 @@ export default async function CompanyFinancePage({
         memo: amount.memo,
       })),
   ];
-  const undatedItems = allItems.filter(item => !item.dateKey);
-  const displayItems = allItems.flatMap(item => item.dateKey && item.dateKey.startsWith(`${year}-${month === null ? "" : `${String(month).padStart(2, "0")}-`}`)
+  const search = filters.q?.toLocaleLowerCase("ko-KR");
+  const scopedItems = allItems.filter((item) => (!filters.type || item.type === filters.type) &&
+    (!search || [item.title, item.memo].some((value) => value?.normalize("NFKC").toLocaleLowerCase("ko-KR").includes(search))));
+  const undatedItems = scopedItems.filter(item => !item.dateKey);
+  const displayItems = scopedItems.flatMap(item => item.dateKey && item.dateKey.startsWith(`${year}-${month === null ? "" : `${String(month).padStart(2, "0")}-`}`)
     ? [{ ...item, dateKey: item.dateKey }] : []).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
   // 카드 합계와 상세 내역이 서로 다른 자료를 집계하지 않도록 같은 목록에서 계산한다.
   const summaryRecords: CompanyFinanceRecord[] = displayItems.map((item) => ({
@@ -120,6 +123,8 @@ export default async function CompanyFinancePage({
   const totalCard = summaries.reduce((sum, summary) => sum + summary.card, 0) + unassigned.card;
   const totalProfit = totalRevenue - totalCost - totalCard;
   const totalNetIncome = calculateCompanyNetIncome({ revenue: totalRevenue, cost: totalCost, card: totalCard });
+  const filteredByItem = Boolean(filters.type || filters.q);
+  const filteredTotals = { revenue: totalRevenue, cost: totalCost, card: totalCard };
   const visibleQuarters = month === null ? QUARTERS : QUARTERS.filter((quarter) => quarter === Math.ceil(month / 3));
   const defaultDate = year === currentYear
     ? currentKoreanDateKey()
@@ -151,6 +156,15 @@ export default async function CompanyFinancePage({
       </details>}
       <p className="text-sm font-medium" role="status">{filterLabel} · {displayItems.length}건</p>
 
+      {filteredByItem ? <section aria-label="조회 내역 합계" className="space-y-2 rounded-xl border border-border bg-card p-4">
+        <dl className="flex flex-wrap gap-x-8 gap-y-2">
+          {(filters.type ? [filters.type] : (["revenue", "cost", "card"] as const)).map((type) => <div key={type} className="flex items-baseline gap-2">
+            <dt className="text-sm text-muted-foreground">조회 {COMPANY_FINANCE_TYPES[type]} 합계</dt>
+            <dd className="text-lg font-bold tabular-nums">{formatWon(filteredTotals[type])}</dd>
+          </div>)}
+        </dl>
+        <p className="text-xs text-muted-foreground">항목 검색은 제목과 메모를 기준으로 찾습니다. 선택한 내역의 합계이며 회사 전체 순이익이 아닙니다.</p>
+      </section> : <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Card className="rounded-[12px] border border-border py-0 shadow-none">
           <CardHeader className="gap-[6px] px-[18px] py-4">
@@ -249,6 +263,7 @@ export default async function CompanyFinancePage({
           </Card>
         )}
       </div>
+      </>}
 
           <Card className="rounded-[12px] border border-border py-0 shadow-none">
             <CardHeader className="border-b border-[#f0f0f0] px-4 py-3.5 dark:border-border">
@@ -262,7 +277,7 @@ export default async function CompanyFinancePage({
         </CardHeader>
             <CardContent className="px-4 py-3">
           {displayItems.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">선택한 회사·기간에 등록된 내역이 없습니다.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">{filteredByItem ? "선택한 조회 조건에 해당하는 내역이 없습니다." : "선택한 회사·기간에 등록된 내역이 없습니다."}</p>
           ) : (
             <div className="divide-y divide-border">
               {displayItems.map((item) => {
@@ -279,9 +294,10 @@ export default async function CompanyFinancePage({
                         {item.source === "project" ? (
                           <Link
                             href={`/projects/${item.projectId}`}
-                            className="truncate text-sm font-medium text-foreground hover:underline"
+                            className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2 rounded-sm underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                           >
-                            프로젝트 · {item.projectName}
+                            <span className="break-words text-sm font-medium text-foreground">{item.title || "프로젝트 금액"}</span>
+                            <span className="break-words text-xs text-muted-foreground">프로젝트 · {item.projectName}</span>
                           </Link>
                         ) : (
                           <span className="truncate text-sm font-medium text-foreground">{item.title}</span>

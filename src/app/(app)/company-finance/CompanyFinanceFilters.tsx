@@ -1,9 +1,9 @@
 import Form from "next/form";
 import Link from "next/link";
 import { COMPANY_NAMES } from "@/lib/companyFinance";
-import { type CompanyFinanceFilters as Filters } from "@/lib/companyFinanceFilters";
+import { COMPANY_FINANCE_SEARCH_LIMIT, COMPANY_FINANCE_TYPES, type CompanyFinanceFilters as Filters } from "@/lib/companyFinanceFilters";
 
-const selectClass = "h-9 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50";
+const selectClass = "h-11 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50";
 
 export function CompanyFinanceFilters({ filters, currentYear }: { filters: Filters; currentYear: number }) {
   return (
@@ -27,8 +27,19 @@ export function CompanyFinanceFilters({ filters, currentYear }: { filters: Filte
           {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}월</option>)}
         </select>
       </label>
-      <button type="submit" className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90">조회</button>
-      <Link href={`/company-finance?year=${currentYear}`} prefetch={false} className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-sm hover:bg-muted">초기화</Link>
+      <label className="flex flex-col gap-1.5 text-xs font-medium" htmlFor="finance-filter-type">
+        구분
+        <select key={filters.type ?? "all"} id="finance-filter-type" name="type" defaultValue={filters.type ?? "all"} className={selectClass}>
+          <option value="all">전체 구분</option>
+          {Object.entries(COMPANY_FINANCE_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <label className="flex w-full max-w-56 flex-col gap-1.5 text-xs font-medium" htmlFor="finance-filter-q">
+        항목 검색
+        <input key={filters.q ?? ""} id="finance-filter-q" name="q" type="search" maxLength={COMPANY_FINANCE_SEARCH_LIMIT} defaultValue={filters.q ?? ""} placeholder="예: 렌탈, 다과" className={selectClass} />
+      </label>
+      <button type="submit" className="h-11 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">조회</button>
+      <Link href={`/company-finance?year=${currentYear}`} prefetch={false} className="inline-flex h-11 items-center rounded-lg border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">초기화</Link>
     </Form>
   );
 }

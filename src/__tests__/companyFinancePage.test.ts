@@ -76,6 +76,24 @@ describe("회사 재무 필터 페이지", () => {
     expect(mocks.amounts.mock.calls[0][0].where.project).toBeUndefined();
   });
 
+  it("연간 렌탈 매입만 합산하고 항목 제목으로 연결 프로젝트를 연다", async () => {
+    mocks.entries.mockResolvedValue([
+      { id: "e1", company: "노바웨이", type: "cost", amount: 32000, date: "2026-02-03", title: "렌탈 배송비", memo: null },
+      { id: "e2", company: "노바웨이", type: "revenue", amount: 27000, date: "2026-02-03", title: "렌탈 매출 제외", memo: null },
+    ]);
+    mocks.amounts.mockResolvedValue([
+      { id: "a1", projectId: "event-one", kind: "cost", amount: 100000, label: "11.27 조명 렌탈", memo: null, createdAt: new Date("2026-11-27T02:00:00Z"), project: { name: "11월 공연", company: "노바웨이" } },
+      { id: "a2", projectId: "event-two", kind: "cost", amount: 44000, label: "다과 매입 제외", memo: null, createdAt: new Date("2026-11-27T02:00:00Z"), project: { name: "다과 행사", company: "노바웨이" } },
+    ]);
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ year: "2026", type: "cost", q: "렌탈" }) }));
+    expect(html).toContain("132,000원");
+    expect(html).toContain("렌탈 배송비");
+    expect(html).not.toContain("렌탈 매출 제외");
+    expect(html).not.toContain("다과 행사");
+    expect(html).not.toContain("관리상 순이익 · 19% 차감");
+    expect(html).toMatch(/<a[^>]*href="\/projects\/event-one"[^>]*>[\s\S]*?11\.27 조명 렌탈[\s\S]*?<\/a>/);
+  });
+
   it("권한이 없으면 장부 DB를 조회하지 않는다", async () => {
     mocks.access.mockRejectedValueOnce(new Error("forbidden"));
     await expect(Page({ searchParams: Promise.resolve({ company: "인포피아", month: "10" }) })).rejects.toThrow("forbidden");

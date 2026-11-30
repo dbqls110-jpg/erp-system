@@ -24,7 +24,7 @@ describe("finance staff spending view", () => {
     vi.clearAllMocks();
     effects.session.mockResolvedValue({ user: { id: "owner", role: "admin" } });
     effects.admin.mockResolvedValue({ id: "owner" });
-    effects.list.mockResolvedValue([{ staffKey: "yujin", amount: 0, updatedAt: new Date("2026-11-30T01:02:03Z") }]);
+    effects.list.mockResolvedValue([{ staffKey: "yujin", month: "2026-11", amount: 0, updatedAt: new Date("2026-11-30T01:02:03Z") }]);
     effects.expenses.mockResolvedValue([]);
   });
 
@@ -39,9 +39,24 @@ describe("finance staff spending view", () => {
     expect(html).toContain("미입력");
     expect(html).toContain("카드 승인 내역 미연결");
     expect(html).toContain("year=2026&amp;month=10&amp;tab=staff-spending");
-    expect(effects.list).toHaveBeenCalledWith({ where: { month: "2026-11" }, select: { staffKey: true, amount: true, updatedAt: true } });
+    expect(effects.list).toHaveBeenCalledWith({ where: { month: { gte: "2026-01", lte: "2026-12" } }, select: { staffKey: true, month: true, amount: true, updatedAt: true } });
     expect(effects.expenses).not.toHaveBeenCalled();
     expect(effects.after).not.toHaveBeenCalled();
+  });
+
+  it("shows each person's entered months by quarter and sums only the selected year", async () => {
+    const updatedAt = new Date("2026-11-30T01:02:03Z");
+    effects.list.mockResolvedValue([
+      { staffKey: "yujin", month: "2026-01", amount: 60000, updatedAt },
+      { staffKey: "yujin", month: "2026-02", amount: 10000, updatedAt },
+      { staffKey: "yujin", month: "2026-11", amount: 20000, updatedAt },
+      { staffKey: "seokhoon", month: "2026-11", amount: 500, updatedAt },
+    ]);
+    const html = renderToStaticMarkup(await FinancePage({ searchParams: Promise.resolve({ year: "2026", month: "11", tab: "staff-spending" }) }));
+    expect(html).toContain("연간 합계");
+    expect(html).toContain("70,000원");
+    expect(html).toContain("90,000원");
+    expect(html).not.toContain("90,500원");
   });
 
   it("does not read private estimates when the editor's current authority is gone", async () => {

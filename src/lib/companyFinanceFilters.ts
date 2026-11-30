@@ -1,12 +1,16 @@
-import { COMPANY_NAMES, normalizeCompany, type CompanyName } from "@/lib/companyFinance";
+import { COMPANY_NAMES, normalizeCompany, type CompanyFinanceEntryType, type CompanyName } from "@/lib/companyFinance";
 import { REVENUE_DATES_MISSING, revenueDateWhere } from "@/lib/revenueDates";
 
 type SearchValue = string | string[] | undefined;
-export type CompanyFinanceSearchParams = { year?: SearchValue; month?: SearchValue; company?: SearchValue };
+export type CompanyFinanceSearchParams = { year?: SearchValue; month?: SearchValue; company?: SearchValue; type?: SearchValue; q?: SearchValue };
+export const COMPANY_FINANCE_TYPES = { revenue: "매출", cost: "매입", card: "카드값" } satisfies Record<CompanyFinanceEntryType, string>;
+export const COMPANY_FINANCE_SEARCH_LIMIT = 80;
 export type CompanyFinanceFilters = {
   year: number;
   month: number | null;
   company: CompanyName | "all" | "unassigned";
+  type?: CompanyFinanceEntryType;
+  q?: string;
 };
 
 function integerParam(value: SearchValue, min: number, max: number) {
@@ -16,10 +20,14 @@ function integerParam(value: SearchValue, min: number, max: number) {
 }
 
 export function parseCompanyFinanceFilters(params: CompanyFinanceSearchParams, currentYear: number): CompanyFinanceFilters {
+  const { type } = params;
+  const q = typeof params.q === "string" ? params.q.normalize("NFKC").trim().slice(0, COMPANY_FINANCE_SEARCH_LIMIT) : "";
   return {
     year: integerParam(params.year, 2000, 2100) ?? currentYear,
     month: integerParam(params.month, 1, 12),
     company: params.company === "unassigned" ? "unassigned" : normalizeCompany(params.company) ?? "all",
+    ...(type === "revenue" || type === "cost" || type === "card" ? { type } : {}),
+    ...(q ? { q } : {}),
   };
 }
 
@@ -27,6 +35,8 @@ export function companyFinanceHref(filters: CompanyFinanceFilters) {
   const params = new URLSearchParams({ year: String(filters.year) });
   if (filters.company !== "all") params.set("company", filters.company);
   if (filters.month !== null) params.set("month", String(filters.month));
+  if (filters.type) params.set("type", filters.type);
+  if (filters.q) params.set("q", filters.q);
   return `/company-finance?${params}`;
 }
 
@@ -67,5 +77,6 @@ export function companyFinanceWhere(filters: CompanyFinanceFilters) {
 
 export function companyFinanceFilterLabel(filters: CompanyFinanceFilters) {
   const company = filters.company === "all" ? "전체 회사" : filters.company === "unassigned" ? "미배정" : filters.company;
-  return `${company} · ${filters.year}년 ${filters.month === null ? "전체 월" : `${filters.month}월`}`;
+  return [company, `${filters.year}년 ${filters.month === null ? "전체 월" : `${filters.month}월`}`,
+    filters.type ? COMPANY_FINANCE_TYPES[filters.type] : null, filters.q ? `“${filters.q}”` : null].filter(Boolean).join(" · ");
 }
