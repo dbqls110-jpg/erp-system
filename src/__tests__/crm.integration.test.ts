@@ -174,4 +174,13 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
     const after = (await getCrmView()).followThrough!;
     expect(after).toEqual({ total: before.total + 1, onTime: before.onTime + 1 });
   });
+  it("KST 자정 이후 기한 지난 연락은 남고 CRM은 표시명이 달라도 담당 ID로 조회한다", async () => {
+    const id = `crm-overdue-${marker}`;
+    await prisma.crmLead.create({ data: { id, title: "지연된 영업 연락", customerName: "가상 고객", email: "", phone: "", source: "phone", stage: "contacted", ownerId: owner.id, ownerName: "과거 표시명", nextContactOn: "2026-12-01" } });
+    const before = koreanDateKey(new Date("2026-12-01T14:59:59Z"));
+    const after = koreanDateKey(new Date("2026-12-01T15:00:00Z"));
+    expect((await getCrmTaskWorkspace(before)).due).toContainEqual(expect.objectContaining({ id, label: "오늘 연락" }));
+    expect((await getCrmTaskWorkspace(after)).due).toContainEqual(expect.objectContaining({ id, label: "연락 기한 지남" }));
+    expect((await getCrmToday("2026-12-03"))).toContainEqual(expect.objectContaining({ id, label: "연락 기한 지남" }));
+  });
 });
