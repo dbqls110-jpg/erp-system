@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { updatePurchaseMetaAction } from "@/app/actions/purchaseAnalysis";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,7 @@ export function PurchaseMetadataEditor({ id, source, category, usedOn, today }: 
   id: string; source: PurchaseSource; category: PurchaseCategory | null; usedOn: string | null; today: string;
 }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
   const [message, setMessage] = useState("");
   const [pending, start] = useTransition();
 
@@ -21,7 +23,7 @@ export function PurchaseMetadataEditor({ id, source, category, usedOn, today }: 
     start(async () => {
       try {
         const result = await updatePurchaseMetaAction({ id, source, category: form.get("category"), usedOn: form.get("usedOn") });
-        if (result.ok) { setOpen(false); setMessage("저장했습니다."); }
+        if (result.ok) { setOpen(false); setMessage("저장했습니다."); router.refresh(); }
         else setMessage(result.message);
       } catch { setMessage("저장 결과를 확인하지 못했습니다. 다시 시도해 주세요."); }
     });

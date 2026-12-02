@@ -11,6 +11,28 @@ export type TaskProject = { id: string; name: string; status: string; assignee?:
 export type TaskDraft = Pick<ProjectTask, "projectId" | "content" | "assigneeId" | "nextCheckDate" | "dueDate" | "waitingOn"> & { taskStatus: OpenTaskStatus };
 export type TaskResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
+export function projectNeedsBackfill<T extends Pick<ProjectTask, "id" | "isDone" | "assigneeId">>(
+  project: { status: string; workScope: string | null | undefined; eventDate: string | null },
+  tasks: readonly T[], today: string,
+): { scopeMissing: boolean; unassigned: T[] } {
+  if (project.status !== "active") return { scopeMissing: false, unassigned: [] };
+  const days = project.eventDate ? (Date.parse(project.eventDate) - Date.parse(today)) / 86_400_000 : NaN;
+  return {
+    scopeMissing: !project.workScope?.trim(),
+    unassigned: days >= 0 && days <= 7 ? tasks.filter(task => !task.isDone && !task.assigneeId && !task.id.startsWith("reminder-")) : [],
+  };
+}
+
+export function scopedProjectBackfill<T extends Pick<ProjectTask, "id" | "isDone" | "assigneeId">>(
+  project: Parameters<typeof projectNeedsBackfill>[0], tasks: readonly T[], today: string,
+  scope: { projectOwnerId: string; viewerId: string; showAll: boolean },
+) {
+  const backfill = projectNeedsBackfill(project, tasks, today);
+  const allowScope = scope.showAll || !scope.projectOwnerId || scope.projectOwnerId === scope.viewerId ||
+    tasks.some(task => task.assigneeId === scope.viewerId);
+  return { ...backfill, scopeMissing: backfill.scopeMissing && allowScope };
+}
+
 export class TaskInputError extends Error {}
 export class TaskConflictError extends Error {}
 

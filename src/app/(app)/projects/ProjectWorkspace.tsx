@@ -15,27 +15,29 @@ import { ProjectTaskBoard } from "@/components/projects/ProjectTaskBoard";
 import { ProjectDeleteButton } from "./ProjectDeleteButton";
 import { getDisplayedProjectProgress } from "@/lib/projectProgress";
 import { projectFiltersHref, type ProjectListFilters, type ProjectWorkspaceView } from "@/lib/projectFilters";
-import { canRecheckTaskTomorrow, nextProjectTask, taskAttention, taskAttentionLabel, todayProjectTasks, todayTaskGroup, todayTaskLabel, TODAY_TASK_GROUPS, type ProjectTask, type TaskPerson, type TaskProject } from "@/lib/projectTaskPolicy";
+import { canRecheckTaskTomorrow, defaultTaskAssignee, nextProjectTask, scopedProjectBackfill, taskAttention, taskAttentionLabel, todayProjectTasks, todayTaskGroup, todayTaskLabel, TODAY_TASK_GROUPS, type ProjectTask, type TaskPerson, type TaskProject } from "@/lib/projectTaskPolicy";
 import { completeProjectTaskAction, recheckProjectTaskTomorrowAction } from "@/app/actions/projectTask";
 import { useVisiblePolling } from "@/lib/useVisiblePolling";
 import { cn } from "@/lib/utils";
 import { sortProjects, PROJECT_SORT_LABELS } from "@/lib/projectSort";
 import { isProjectSort, PROJECT_SEARCH_LIMIT, useProjectDisplay } from "@/lib/projectDisplayPreferences";
-import { crmLeadHref, type CrmDueItem } from "@/lib/crmPolicy";
+import type { CrmTaskRow } from "@/lib/crmPolicy";
+import { TodayCrmRow } from "@/components/projects/TodayCrmRow";
+import { TodayMissingScope } from "@/components/projects/TodayBackfill";
 
 export type WorkspaceProject = {
   recordNumber: number | null;
   id: string; name: string; status: string; progress: number; company: string | null; client: string | null;
-  deadline: string | null; assignee: string | null; workScope?: string | null; tasks: ProjectTask[];
+  deadline: string | null; assignee: string | null; workScope: string | null; eventDate: string | null; workspaceVersion: number; tasks: ProjectTask[];
 };
 export type AttentionTask = ProjectTask & { projectName: string; projectStatus: string; projectAssignee?: string | null };
 const statusLabels: Record<string, string> = { active: "진행 중", completed: "완료", on_hold: "보류", all: "전체" };
 const filterSelect = "h-11 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-10 sm:px-3";
 
-export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, today, canEdit, isAdmin, filters, filterControls, createControl, view = "projects", salesTasks = [], salesUnavailable = false }: {
+export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, today, canEdit, isAdmin, filters, filterControls, createControl, view = "projects", salesTasks = [], salesNeedsPlan = [], canEditSales = false, salesUnavailable = false }: {
   projects: WorkspaceProject[]; attentionTasks: AttentionTask[]; people: TaskPerson[]; viewerId: string; today: string;
   canEdit: boolean; isAdmin: boolean; filters: ProjectListFilters; filterControls: ReactNode; createControl: ReactNode; view?: ProjectWorkspaceView;
-  salesTasks?: readonly CrmDueItem[]; salesUnavailable?: boolean;
+  salesTasks?: readonly CrmTaskRow[]; salesNeedsPlan?: readonly CrmTaskRow[]; canEditSales?: boolean; salesUnavailable?: boolean;
 }) {
   const router = useRouter();
   const { query, sort, update: updateDisplay } = useProjectDisplay(viewerId);
@@ -44,6 +46,16 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
   const [pending, startTransition] = useTransition();
   useVisiblePolling(() => { if (editor.kind === "closed" && !pending) router.refresh(); }, 60_000, { immediate: false });
   const focused = todayProjectTasks(attentionTasks, today, scope === "mine" ? viewerId : null);
+  const focusedIds = new Set(focused.map(task => task.id));
+  const backfills = view === "today" ? projects.flatMap(project => {
+    const { scopeMissing, unassigned } = scopedProjectBackfill(project, project.tasks, today, {
+      projectOwnerId: defaultTaskAssignee(people, project.assignee), viewerId, showAll: scope === "all",
+    });
+    const tasks = unassigned.filter(task => !focusedIds.has(task.id));
+    return scopeMissing || tasks.length ? [{ project, scopeMissing, tasks }] : [];
+  }) : [];
+  const backfillCount = salesNeedsPlan.length + backfills.reduce((count, row) => count + Number(row.scopeMissing) + row.tasks.length, 0);
+  const todayCount = focused.length + salesTasks.length + backfillCount;
   const projectMap = new Map<string, TaskProject>(projects.map(p => [p.id, { id: p.id, name: p.name, status: p.status, assignee: p.assignee }]));
   for (const task of attentionTasks) if (!projectMap.has(task.projectId)) projectMap.set(task.projectId, { id: task.projectId, name: task.projectName, status: task.projectStatus, assignee: task.projectAssignee });
   const options = [...projectMap.values()];
@@ -74,11 +86,11 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
   }
   return <div className="space-y-9 pb-4">
     <nav aria-label="프로젝트 보기" className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-      {([["projects", "프로젝트"], ["today", "오늘 할 일"], ["kanban", "칸반"]] as const).map(([value, label]) => <Button key={value} variant={view === value ? "default" : "ghost"} aria-pressed={view === value} onClick={() => router.push(projectFiltersHref(filters, value), { scroll: false })}>{label}{value === "today" && focused.length + salesTasks.length > 0 ? ` ${focused.length + salesTasks.length}` : ""}</Button>)}
+      {([["projects", "프로젝트"], ["today", "오늘 할 일"], ["kanban", "칸반"]] as const).map(([value, label]) => <Button key={value} variant={view === value ? "default" : "ghost"} aria-pressed={view === value} onClick={() => router.push(projectFiltersHref(filters, value), { scroll: false })}>{label}{value === "today" && todayCount > 0 ? ` ${todayCount}` : ""}</Button>)}
     </nav>
     {view === "today" && <section aria-labelledby="today-tasks-title" className="space-y-4" aria-busy={pending}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="today-tasks-title" className="flex items-center gap-2.5 text-xl font-semibold tracking-tight sm:text-2xl">오늘 챙길 일 <span className="rounded-lg bg-deep-violet/10 px-2.5 py-0.5 text-base tabular-nums text-rich-plum dark:text-violet-200">{focused.length + salesTasks.length}</span></h2>
+        <h2 id="today-tasks-title" className="flex items-center gap-2.5 text-xl font-semibold tracking-tight sm:text-2xl">오늘 챙길 일 <span className="rounded-lg bg-deep-violet/10 px-2.5 py-0.5 text-base tabular-nums text-rich-plum dark:text-violet-200">{todayCount}</span></h2>
         <div className="flex gap-2">
           <label className="sr-only" htmlFor="task-scope">오늘 할 일 범위</label>
           <select id="task-scope" value={scope} onChange={e => setScope(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="mine">내 업무</option><option value="all">전체 직원</option></select>
@@ -88,9 +100,7 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
       {salesUnavailable && <p role="status" className="text-sm text-muted-foreground">영업 연락을 불러오지 못했습니다. 문의의 영업 관리에서 다시 확인해 주세요.</p>}
       {salesTasks.length > 0 && <section aria-labelledby="sales-followups-title" className="rounded-xl border border-border">
         <h3 id="sales-followups-title" className="border-b border-border px-4 py-2.5 text-base font-semibold">내 영업 후속 연락 <span className="ml-1 text-sm tabular-nums text-muted-foreground">{salesTasks.length}</span></h3>
-        <ul className="divide-y divide-border">{salesTasks.map(task => <li key={task.id}><Link href={crmLeadHref(task.id)} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">
-          <span className="min-w-0 break-words font-medium">{task.title}</span><span className={task.label === "연락 기한 지남" ? "text-destructive" : "text-muted-foreground"}>{task.label}</span>
-        </Link></li>)}</ul>
+        <ul className="divide-y divide-border">{salesTasks.map(task => <TodayCrmRow key={`${task.id}:${task.version}`} task={task} canEdit={canEditSales} today={today} />)}</ul>
       </section>}
       {focused.length ? TODAY_TASK_GROUPS.map(group => {
         const tasks = focused.filter(task => todayTaskGroup(task, today) === group.id);
@@ -117,7 +127,24 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
             </li>
           ))}</ul>
         </section>;
-      }) : !salesTasks.length && <div className="rounded-xl border border-border px-5 py-7"><p className="text-sm font-medium">{scope === "mine" ? "오늘 확인할 내 업무가 없습니다." : "오늘 확인할 업무가 없습니다."}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">담당자와 마감일 또는 확인일을 지정하면 이곳에 모입니다. 날짜 미정 업무는 프로젝트·칸반에서 확인하세요.</p></div>}
+      }) : todayCount === 0 && <div className="rounded-xl border border-border px-5 py-7"><p className="text-sm font-medium">{scope === "mine" ? "오늘 확인할 내 업무가 없습니다." : "오늘 확인할 업무가 없습니다."}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">담당자와 마감일 또는 확인일을 지정하면 이곳에 모입니다. 날짜 미정 업무는 프로젝트·칸반에서 확인하세요.</p></div>}
+      {backfillCount > 0 && <section aria-labelledby="today-backfill" className="rounded-xl border border-border">
+        <div className="border-b border-border px-4 py-3">
+          <h3 id="today-backfill" className="text-base font-semibold">보완 필요 <span className="ml-1 tabular-nums text-muted-foreground">{backfillCount}</span></h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">기록을 채우면 목록에서 빠집니다. 임박한 행사의 공용 미배정 업무는 내 업무에서도 보입니다.</p>
+        </div>
+        <ul className="divide-y divide-border">
+          {salesNeedsPlan.map(task => <TodayCrmRow key={`lead:${task.id}:${task.version}`} task={task} planning canEdit={canEditSales} today={today} />)}
+          {backfills.flatMap(({ project, scopeMissing, tasks }) => [
+            ...(scopeMissing ? [<TodayMissingScope key={`scope:${project.id}:${project.workspaceVersion}`} project={project} canEdit={canEdit} />] : []),
+            ...tasks.map(task => <li key={`assign:${task.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+              <div className="min-w-0 py-1 text-sm"><p className="break-words font-medium">{task.content}</p>
+                <Link href={`/projects/${project.id}`} className="break-words text-xs text-muted-foreground hover:underline">{project.name} · 담당자 미지정</Link></div>
+              {canEdit && <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => edit(task)}>담당자 지정</Button>}
+            </li>),
+          ])}
+        </ul>
+      </section>}
     </section>}
     {view !== "today" && <section aria-labelledby="project-list-title" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">

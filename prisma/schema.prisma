@@ -339,6 +339,7 @@ model CrmLead {
   stage         CrmStage  @default(new)
   version       Int       @default(0)
   nextContactOn String?
+  afterEventContactOn String?
   lastContactOn String?
   quoteSentOn   String?
   lastNote      String    @default("")
@@ -348,6 +349,7 @@ model CrmLead {
   createdAt     DateTime  @default(now())
 
   @@index([ownerId, stage, nextContactOn])
+  @@index([ownerId, stage, afterEventContactOn])
   @@index([projectId])
   @@map("crm_leads")
 }

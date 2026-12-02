@@ -7,25 +7,26 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { CRM_STAGE_LABELS, crmAttention, matchesCrmSearch, type CrmAttention, type CrmChangeKind } from "@/lib/crmPolicy";
+import { CRM_STAGE_LABELS, crmAttention, hasUnansweredQuote, isCompletedEventLead, matchesCrmSearch, type CrmAttention, type CrmChangeKind } from "@/lib/crmPolicy";
 import type { CrmAssignee, CrmLeadView } from "@/lib/crm";
 import { cn } from "@/lib/utils";
 import { CrmEditor, type CrmEditorState } from "./CrmEditor";
 import { CrmHistory } from "./CrmHistory";
 
 const sourceNames = { website: "홈페이지", phone: "전화", referral: "소개" };
-const filters = { attention: "챙길 건", overdue: "기한 지남", unanswered: "신규 미응답", today: "오늘 연락", quote_waiting: "견적 회신 확인", unscheduled: "연락일 미정", all: "전체 영업" };
+const filters = { attention: "챙길 건", overdue: "기한 지남", unanswered: "신규 미응답", today: "오늘 연락", quote_waiting: "견적 회신 확인", quote_unanswered: "견적 후 미회신", after_event: "행사 후 재연락", unscheduled: "연락일 미정", all: "전체 영업" };
 type Filter = keyof typeof filters;
 const quickFilters = ["attention", "overdue", "today"] as const satisfies readonly Filter[];
-const moreFilters = ["unanswered", "quote_waiting", "unscheduled", "all"] as const satisfies readonly Filter[];
+const moreFilters = ["unanswered", "quote_waiting", "quote_unanswered", "after_event", "unscheduled", "all"] as const satisfies readonly Filter[];
 const ranks: Record<CrmAttention, number> = { overdue: 0, today: 1, unanswered: 2, quote_waiting: 3, unscheduled: 4 };
 const dateFmt = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: "UTC" });
 const columns = "lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.8fr)_minmax(0,.65fr)_minmax(0,1fr)_minmax(16rem,auto)] lg:items-center lg:gap-3";
 
 function dateLabel(value: string) { return dateFmt.format(new Date(`${value}T00:00:00Z`)); }
 
-export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initialLead, assignees = [] }: {
+export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initialLead, assignees = [], followThrough }: {
   items: CrmLeadView[]; viewerId: string; canEdit: boolean; canLink: boolean; today: string; initialLead?: string; assignees?: CrmAssignee[];
+  followThrough?: { total: number; onTime: number } | null;
 }) {
   const [filter, setFilter] = useState<Filter>(initialLead ? "all" : "attention");
   const [onlyMine, setOnlyMine] = useState(!initialLead);
@@ -42,10 +43,16 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
     ? items.filter(row => matchesCrmSearch(row, needle))
     : onlyMine && !assignee ? items.filter(row => row.ownerId === viewerId) : items)
     .filter(row => (!stage || row.stage === stage) && (!source || row.source === source) && (!assignee || row.ownerId === assignee))
-    .map(row => ({ row, bucket: crmAttention(row, today) }));
+    .map(row => ({ row, bucket: crmAttention(row, today), afterEvent: isCompletedEventLead(row.stage, row.linkedEvent, today) }));
   const owners = [...new Map(items.map(row => [row.ownerId, row.ownerName]))];
-  const matches = (bucket: CrmAttention | null, selected: Filter) => selected === "all" || (selected === "attention" ? bucket !== null : bucket === selected);
-  const rows = scoped.filter(entry => needle || matches(entry.bucket, filter)).toSorted((a, b) =>
+  const matches = ({ row, bucket, afterEvent }: typeof scoped[number], selected: Filter) => {
+    if (selected === "all") return true;
+    if (selected === "quote_unanswered") return hasUnansweredQuote(row);
+    if (selected === "after_event") return afterEvent;
+    if (selected === "attention") return bucket !== null;
+    return bucket === selected;
+  };
+  const rows = scoped.filter(entry => needle || matches(entry, filter)).toSorted((a, b) =>
     Number(b.row.id === initialLead) - Number(a.row.id === initialLead)
     || (a.bucket === null ? 5 : ranks[a.bucket]) - (b.bucket === null ? 5 : ranks[b.bucket])
     || (a.row.nextContactOn ?? "").localeCompare(b.row.nextContactOn ?? ""));
@@ -54,10 +61,10 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
     setEditor(null);
     if (created) { setQuery(""); setFilter("all"); setOnlyMine(true); }
   }
-  const openAction = (lead: CrmLeadView, action: CrmChangeKind) => setEditor({ kind: "change", action, lead, requestId: crypto.randomUUID() });
+  const openAction = (lead: CrmLeadView, action: CrmChangeKind, afterEvent = false) => setEditor({ kind: "change", action, lead, afterEvent, requestId: crypto.randomUUID() });
   const renderFilter = (value: Filter) => <Button key={value} type="button" variant="outline" aria-pressed={filter === value}
     className={cn("min-h-11 gap-1.5 whitespace-nowrap px-2.5 sm:px-3", filter === value && "border-primary/40 bg-accent text-accent-foreground")}
-    onClick={() => { setFilter(value); setLimit(30); }}>{filters[value]}<span className="tabular-nums">{scoped.filter(entry => matches(entry.bucket, value)).length}</span></Button>;
+    onClick={() => { setFilter(value); setLimit(30); }}>{filters[value]}<span className="tabular-nums">{scoped.filter(entry => matches(entry, value)).length}</span></Button>;
   const ownerScope = <label className="flex items-center gap-2 text-sm"><span className="sr-only">담당자 범위</span>
     <select value={onlyMine ? "mine" : "all"} onChange={event => { setOnlyMine(event.target.value === "mine"); setLimit(30); }} className="min-h-11 rounded-lg border border-input bg-background px-2.5 text-foreground focus-visible:ring-2 focus-visible:ring-ring">
       <option value="mine">내 담당</option><option value="all">전체 담당</option>
@@ -70,6 +77,12 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
       </div>
       {canEdit && <Button type="button" className="min-h-11" onClick={() => setEditor({ kind: "create", requestId: crypto.randomUUID() })}><Plus aria-hidden="true" />전화·소개 등록</Button>}
     </div>
+    <details className="rounded-lg border border-border px-3 py-2 text-sm">
+      <summary className="w-fit cursor-pointer rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+        내 담당 · 최근 30일 제때 연락 {followThrough?.total ? `${Math.round(followThrough.onTime / followThrough.total * 100)}% (${followThrough.onTime}/${followThrough.total}건)` : followThrough ? "· 집계 대상 없음" : "· 집계 확인 필요"}
+      </summary>
+      <p className="mt-1 text-xs text-muted-foreground">현재 담당 기준으로 지난 30일(한국시간, 오늘 제외)의 예정일을 봅니다. 예정일 전에 변경된 계획은 중복 집계하지 않고, 고객이 먼저 보낸 회신은 발신 실적으로 세지 않습니다.</p>
+    </details>
     <div className="flex flex-wrap items-center gap-2">
       <label className="relative w-full sm:w-72">
         <span className="sr-only">고객명·영업 건 검색</span><Search aria-hidden="true" className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
@@ -102,7 +115,7 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
       <div className={cn(columns, "hidden border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-semibold text-muted-foreground")} aria-hidden="true">
         <span>고객 · 영업 건</span><span>담당 · 마지막 연락</span><span>진행 상태</span><span>다음 연락</span><span />
       </div>
-      {rows.length ? <ul className="divide-y divide-border" aria-label="영업 목록">{rows.slice(0, limit).map(({ row, bucket }) => {
+      {rows.length ? <ul className="divide-y divide-border" aria-label="영업 목록">{rows.slice(0, limit).map(({ row, bucket, afterEvent }) => {
         const editable = canEdit && row.stage !== "closed" && row.stage !== "won";
         const linkAgain = canEdit && row.stage === "won" && canLink && !row.projectId;
         const assignable = assignees.some(person => person.id !== row.ownerId);
@@ -118,6 +131,9 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
               : row.stage === "won" || row.stage === "closed" ? <span className="text-muted-foreground">후속 연락 종료</span>
               : <span className={cn("font-medium tabular-nums", bucket === "overdue" && "text-destructive")}>{row.nextContactOn ? (bucket === "today" ? "오늘 연락" : bucket === "overdue" ? `${dateLabel(row.nextContactOn)} 기한 지남` : dateLabel(row.nextContactOn)) : bucket === "unanswered" ? "첫 답변 미기록" : bucket === "quote_waiting" ? "견적 회신 확인 필요" : "연락일 미정"}</span>}
             {row.lastNote && <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">{row.lastNote}</p>}
+            {afterEvent && <p className={cn("mt-1 text-xs", row.afterEventContactOn && row.afterEventContactOn < today ? "text-destructive" : "text-muted-foreground")}>
+              {row.afterEventContactOn ? `재연락 ${dateLabel(row.afterEventContactOn)}` : row.lastContactOn && row.linkedEvent?.eventDate && row.lastContactOn > row.linkedEvent.eventDate ? "행사 후 연락 기록 있음" : "재연락일 미정"}
+            </p>}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 lg:justify-end" role="group" aria-label="연락 기록">
             {editable && <>
@@ -134,6 +150,10 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
                   <DropdownMenuItem className="min-h-11" onClick={() => openAction(row, "closed")}>영업 종료</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            </>}
+            {afterEvent && canEdit && canLink && <>
+              <Button type="button" variant="outline" className="min-h-11" onClick={() => openAction(row, "schedule", true)}>재연락 잡기</Button>
+              <Button type="button" variant="outline" className="min-h-11" onClick={() => openAction(row, "called", true)}>재연락 기록</Button>
             </>}
             {linkAgain && <Button type="button" variant="outline" className="min-h-11" onClick={() => openAction(row, "won")}>프로젝트 다시 연결</Button>}
             <Button type="button" variant="ghost" className="min-h-11" aria-expanded={detailId === row.id} onClick={() => setDetailId(value => value === row.id ? null : row.id)}>연락 상세</Button>

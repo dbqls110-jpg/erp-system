@@ -14,7 +14,7 @@ import { koreanCalendarParts, currentKoreanDateKey } from "@/lib/dateFormat";
 import { ProjectSearchFilters } from "./ProjectSearchFilters";
 import { PROJECT_TASK_SELECT, listTaskPeople, projectTaskDto, listProjectAttentionTasks } from "@/lib/projectTasks";
 import { ProjectWorkspace } from "./ProjectWorkspace";
-import { getCrmToday } from "@/lib/crm";
+import { getCrmTaskWorkspace } from "@/lib/crm";
 import { canReviewInquiries } from "@/lib/inquiryAccess";
 
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<ProjectSearchParams> }) {
@@ -36,18 +36,18 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const today = currentKoreanDateKey();
   const view = parseProjectWorkspaceView(params.view);
   const [projects, attention, people, sales] = await Promise.all([
-    prisma.project.findMany({ where, select: {
-      id: true, recordNumber: { select: { number: true } }, name: true, status: true, progress: true, company: true, client: true, deadline: true, assignee: true, workScope: true,
+    prisma.project.findMany({ where: view === "today" ? { AND: [projectWhereForViewer(viewer), { status: "active" }] } : where, select: {
+      id: true, recordNumber: { select: { number: true } }, name: true, status: true, progress: true, company: true, client: true, deadline: true, assignee: true, workScope: true, eventDate: true, workspaceVersion: true,
       checklistItems: { select: PROJECT_TASK_SELECT, orderBy: [{ order: "asc" }, { id: "asc" }] },
     }, orderBy: { createdAt: "desc" } }),
     listProjectAttentionTasks(today),
-    canEdit ? listTaskPeople() : Promise.resolve([]),
-    view === "today" && canReviewInquiries(session.user) ? getCrmToday(today).catch(() => null) : [],
+    canEdit || view === "today" ? listTaskPeople().then(items => canEdit ? items : items.map(({ id, name }) => ({ id, name }))) : Promise.resolve([]),
+    view === "today" && canReviewInquiries(session.user) ? getCrmTaskWorkspace(today).catch(() => null) : undefined,
   ]);
   return <ProjectWorkspace view={view} projects={projects.map(project => {
     const { checklistItems, recordNumber, ...summary } = project;
     return { ...summary, recordNumber: recordNumber?.number ?? null, tasks: checklistItems.map(projectTaskDto) };
-  })} attentionTasks={attention} salesTasks={sales ?? []} salesUnavailable={sales === null}
+  })} attentionTasks={attention} salesTasks={sales?.due} salesNeedsPlan={sales?.needsPlan} canEditSales={sales?.canEdit} salesUnavailable={sales === null}
     people={people} viewerId={session.user.id} today={today} canEdit={canEdit} isAdmin={session.user.role === "admin"}
     filters={filters} filterControls={<ProjectSearchFilters filters={filters} view={view} />} createControl={canEdit ? <ProjectCreateButton people={people} /> : null} />;
 }

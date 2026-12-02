@@ -8,6 +8,23 @@ import { parseTaskId, parseTaskVersion, TaskConflictError, TaskInputError } from
 import { resolveProjectTaskAssignee } from "./projectTasks";
 
 export function reminderId(projectId: string) { return `reminder-${createHash("sha256").update(projectId).digest("hex").slice(0, 32)}`; }
+
+export async function saveMissingProjectScope(projectId: string, workScope: unknown, expectedVersion: number) {
+  await requireEditAccess("projects");
+  const id = parseTaskId(projectId), version = parseTaskVersion(expectedVersion);
+  const { workScope: scope } = parseProjectWorkspace({ workScope });
+  if (!scope) throw new TaskInputError("업무 범위를 입력해 주세요.");
+  return prisma.$transaction(async tx => {
+    const old = await tx.project.findUnique({ where: { id }, select: { workScope: true } });
+    if (!old || old.workScope?.trim()) throw new TaskConflictError("이미 업무 범위가 변경되었습니다. 화면을 새로고침해 주세요.");
+    const result = await tx.project.updateMany({
+      where: { id, workspaceVersion: version, status: "active", workScope: old.workScope },
+      data: { workScope: scope, workspaceVersion: { increment: 1 } },
+    });
+    if (result.count !== 1) throw new TaskConflictError("프로젝트가 변경되었습니다. 화면을 새로고침해 주세요.");
+    return { id };
+  });
+}
 export async function syncEventReminder(tx: Prisma.TransactionClient, project: { id: string; eventType: string; eventDate: string | null }, assigneeId: string | null, today: string) {
   const reminder = eventReminder(project.eventType, project.eventDate, today), id = reminderId(project.id);
   if (!reminder) {

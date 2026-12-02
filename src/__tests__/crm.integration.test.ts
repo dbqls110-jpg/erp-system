@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { changeCrmLead, getCrmHistory, getCrmToday, getCrmView, registerCrmLead, searchCrmProjects } from "@/lib/crm";
+import { changeCrmLead, getCrmHistory, getCrmTaskWorkspace, getCrmToday, getCrmView, registerCrmLead, searchCrmProjects } from "@/lib/crm";
 
 const session = vi.hoisted(() => vi.fn());
 const menu = vi.hoisted(() => ({ access: vi.fn(), edit: vi.fn() }));
@@ -11,6 +11,7 @@ vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 vi.mock("@/lib/permissions", () => ({ canAccessMenu: menu.access, canEditMenu: menu.edit }));
 vi.mock("@/lib/inquirySheet", () => ({ getInquiries: source }));
 import { inquiryKey } from "@/lib/inquiryNotificationKeys";
+import { koreanDateKey } from "@/lib/dateFormat";
 
 const enabled = process.env.ERP_CRM_DB_TEST === "1";
 const marker = randomUUID();
@@ -128,5 +129,49 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
       const due = await getCrmToday("2026-12-03");
       expect(due.some(item => item.id === id && item.label === "견적 회신 확인")).toBe(version !== 2);
     }
+  });
+  it("견적 연락일 보완 건을 같은 리드에서 옮기고 만기일에만 한 번 표시한다", async () => {
+    const id = `crm-planning-${marker}`;
+    await prisma.crmLead.create({ data: { id, title: "연락일 미정 견적", customerName: "가상 고객", email: "", phone: "", source: "phone", stage: "quote_sent", ownerId: owner.id, ownerName: owner.name } });
+    const before = await getCrmTaskWorkspace(today);
+    expect(before.needsPlan.filter(row => row.id === id)).toHaveLength(1);
+    expect(before.due.some(row => row.id === id)).toBe(false);
+    const draft = { kind: "schedule", leadId: id, requestId: `crm-new-day-${marker}`, version: 0, note: "", nextContactOn: "2026-12-01" };
+    await Promise.all([changeCrmLead(draft, today), changeCrmLead(draft, today)]);
+    const current = await getCrmTaskWorkspace(today);
+    expect([...current.due, ...current.needsPlan].some(row => row.id === id)).toBe(false);
+    expect((await getCrmTaskWorkspace("2026-12-01")).due.filter(row => row.id === id)).toHaveLength(1);
+    expect(await prisma.crmActivity.count({ where: { leadId: id } })).toBe(1);
+  });
+  it("실제 행사가 끝난 수주만 재연락을 저장하고 프로젝트와 수주를 보존한다", async () => {
+    const id = `crm-after-event-${marker}`;
+    await prisma.crmLead.create({ data: { id, title: "행사 후 재접촉", customerName: "가상 고객", email: "", phone: "", source: "phone", stage: "won", projectId, ownerId: owner.id, ownerName: owner.name } });
+    const draft = { kind: "schedule", leadId: id, requestId: `crm-repeat-${marker}`, version: 0, note: "", nextContactOn: today, afterEvent: true };
+    await expect(changeCrmLead(draft, today)).rejects.toThrow("실제 행사일");
+    await prisma.project.update({ where: { id: projectId }, data: { status: "completed", eventDate: "2026-11-28" } });
+    menu.access.mockImplementation((_uid, k) => k !== "projects");
+    try { await expect(changeCrmLead(draft, today)).rejects.toThrow("프로젝트 조회 권한"); }
+    finally { menu.access.mockResolvedValue(true); }
+    await changeCrmLead(draft, today);
+    expect((await getCrmTaskWorkspace(today)).due).toContainEqual(expect.objectContaining({ id, afterEvent: true }));
+    expect(await getCrmToday(today)).toContainEqual(expect.objectContaining({ id, nextContactOn: today, label: "행사 후 재연락" }));
+    expect(await prisma.crmLead.findUnique({ where: { id } })).toMatchObject({ stage: "won", nextContactOn: null, afterEventContactOn: today });
+    await changeCrmLead({ ...draft, kind: "called", requestId: `crm-repeat-call-${marker}`, happenedOn: today, nextContactOn: null, version: 1 }, today);
+    expect(await prisma.crmLead.findUnique({ where: { id } })).toMatchObject({ stage: "won", projectId, nextContactOn: null });
+    expect((await getCrmTaskWorkspace(today)).due.some(task => task.id === id)).toBe(false);
+    expect(await prisma.project.findUnique({ where: { id: projectId } })).toMatchObject({ status: "completed", eventDate: "2026-11-28", deadline: "2026-12-25", revenue: 100000 });
+  });
+  it("60일 넘게 전에 예약한 연락도 최근 예정일 기준 이행률에 포함한다", async () => {
+    const id = `crm-old-plan-${marker}`;
+    const due = koreanDateKey(new Date(Date.now() - 4 * 86_400_000));
+    await prisma.crmLead.create({ data: { id, title: "장기 예약 고객", customerName: "가상 고객", email: "", phone: "", source: "phone", stage: "contacted", ownerId: owner.id, ownerName: owner.name } });
+    const common = { leadId: id, actorId: owner.id, requestHash: marker, note: "" };
+    const before = (await getCrmView()).followThrough!;
+    await prisma.crmActivity.createMany({ data: [
+      { ...common, id: `old-plan-${marker}`, kind: "schedule", nextContactOn: due, recordedAt: new Date(Date.now() - 80 * 86_400_000) },
+      { ...common, id: `old-contact-${marker}`, kind: "called", happenedOn: due, recordedAt: new Date(`${due}T12:00:00+09:00`) },
+    ] });
+    const after = (await getCrmView()).followThrough!;
+    expect(after).toEqual({ total: before.total + 1, onTime: before.onTime + 1 });
   });
 });

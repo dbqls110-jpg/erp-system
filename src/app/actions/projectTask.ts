@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createProjectTask, editProjectTask, completeProjectTask, removeProjectTask, setProjectCompleted, recheckProjectTaskTomorrow } from "@/lib/projectTasks";
 import { parseTaskDraft, TaskConflictError, TaskInputError, type ProjectTask, type TaskResult } from "@/lib/projectTaskPolicy";
-import { saveProjectWorkspace } from "@/lib/projectWorkspace";
+import { saveMissingProjectScope, saveProjectWorkspace } from "@/lib/projectWorkspace";
 
 function revalidateTask(projectId: string) {
   for (const path of ["/projects", `/projects/${projectId}`, "/calendar", "/dashboard"]) revalidatePath(path);
@@ -25,6 +25,13 @@ export async function setProjectCompletionAction(input: { projectId: string; com
 export async function saveProjectWorkspaceAction(projectId: string, input: unknown, version: number) {
   return mutation(async () => {
     const result = await saveProjectWorkspace(projectId, input, version);
+    revalidateTask(result.id);
+    return result;
+  });
+}
+export async function saveMissingProjectScopeAction(projectId: string, scope: unknown, version: number) {
+  return mutation(async () => {
+    const result = await saveMissingProjectScope(projectId, scope, version);
     revalidateTask(result.id);
     return result;
   });

@@ -6,7 +6,7 @@ import { PURCHASE_BASES, PURCHASE_CATEGORIES, buildPurchaseReport, parsePurchase
 import { loadPurchaseRecords, loadSettlementReview, purchaseViewer } from "@/lib/purchaseAnalysisData";
 import { currentKoreanDateKey } from "@/lib/dateFormat";
 import { redirect } from "next/navigation";
-import { PurchaseMetadataEditor } from "./PurchaseMetadataEditor";
+import { PurchaseMetadataEditor } from "@/components/finance/PurchaseMetadataEditor";
 
 const control = "h-10 w-full rounded-lg border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 const won = (value: number) => `${value.toLocaleString("ko-KR")}원`;

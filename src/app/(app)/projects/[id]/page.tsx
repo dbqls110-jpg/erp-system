@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { canEditMenu, requireMenuAccess } from "@/lib/permissions";
+import { canEditMenu, canAccessMenu, requireMenuAccess } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,7 @@ import { ProjectCompletionButton } from "@/components/projects/ProjectCompletion
 import { ProjectContactPanel } from "@/components/projects/ProjectContactPanel";
 import { canViewProjectContacts } from "@/lib/projectContactPolicy";
 import { getProjectContact } from "@/lib/projectContacts";
+import { currentKoreanDateKey } from "@/lib/dateFormat";
 
 const statusConfig: Record<string, { label: string; class: string }> = {
   active: { label: "진행 중", class: toneBadgeClass("blue") },
@@ -55,7 +56,10 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     if (!summary) notFound();
     return <ExternalProjectDetail project={externalProjectDto(summary)} />;
   }
-  const canEdit = linkedExternal ? false : await canEditMenu(session!.user.id, "projects", session!.user.role);
+  const [canEdit, canEditPurchaseMetadata] = await Promise.all([
+    linkedExternal ? false : canEditMenu(session.user.id, "projects", session.user.role),
+    canAccessMenu(session.user.id, "companyFinance").then(allowed => allowed && canEditMenu(session.user.id, "companyFinance", session.user.role)),
+  ]);
   const isAdmin = session?.user?.role === "admin";
 
   const project = await prisma.project.findUnique({
@@ -164,7 +168,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           </CardTitle>
         </CardHeader>
         <CardContent className="px-4 py-4">
-          <ProjectAmountsPanel projectId={project.id} amounts={project.amounts} canEdit={canEdit} canEditRevenueDates={canEdit && canEditRevenueDates(session?.user)} canManageCostPayments={canManageCostPayments(session.user)} />
+          <ProjectAmountsPanel projectId={project.id} amounts={project.amounts} canEdit={canEdit} canEditRevenueDates={canEdit && canEditRevenueDates(session.user)} canManageCostPayments={canManageCostPayments(session.user)} canEditPurchaseMetadata={canEdit && canEditPurchaseMetadata} today={currentKoreanDateKey()} />
         </CardContent>
       </Card>
 

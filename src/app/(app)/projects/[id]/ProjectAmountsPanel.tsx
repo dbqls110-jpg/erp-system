@@ -25,6 +25,7 @@ import {
 import {
   calculateNetIncome,
   calculateOperatingProfit,
+  projectCashPosition,
 } from "@/lib/financeMetrics";
 import type { ProjectAmountKind } from "@/lib/projectAmounts";
 import { RevenueDateFields } from "@/components/RevenueDateFields";
@@ -32,6 +33,8 @@ import { resolveRevenueDate, revenueDatesFromForm, type RevenueDates } from "@/l
 import { totalCostPayments, type CostPayment } from "@/lib/projectCostPayments";
 import { CostPayments } from "@/components/projects/CostPayments";
 import { quoteItemsFromJson } from "@/lib/quoteItems";
+import { PurchaseMetadataEditor } from "@/components/finance/PurchaseMetadataEditor";
+import { isPurchaseCategory, purchaseCategoryHint, PURCHASE_CATEGORIES } from "@/lib/purchaseAnalysis";
 
 interface ProjectAmount extends Partial<RevenueDates> {
   id: string;
@@ -43,6 +46,8 @@ interface ProjectAmount extends Partial<RevenueDates> {
   quoteItems?: unknown;
   costSettled?: boolean;
   payments?: CostPayment[];
+  costCategory?: string | null;
+  usedOn?: string | null;
 }
 
 interface Props {
@@ -51,6 +56,8 @@ interface Props {
   canEdit: boolean;
   canEditRevenueDates: boolean;
   canManageCostPayments?: boolean;
+  canEditPurchaseMetadata?: boolean;
+  today: string;
 }
 
 interface Draft extends RevenueDates {
@@ -73,7 +80,7 @@ function subtotal(amounts: ProjectAmount[], kind: ProjectAmountKind): number | n
   return matching.length === 0 ? null : matching.reduce((sum, amount) => sum + amount.amount, 0);
 }
 
-export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenueDates, canManageCostPayments = false }: Props) {
+export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenueDates, canManageCostPayments = false, canEditPurchaseMetadata = false, today }: Props) {
   const router = useRouter();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -86,6 +93,8 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
   const operatingProfit = calculateOperatingProfit(revenue, cost);
   const netIncome = calculateNetIncome(revenue, cost);
   const costs = totalCostPayments(amounts.filter(item => item.kind === "cost"));
+  const cash = projectCashPosition(amounts, today);
+  const unclassified = amounts.filter(item => item.kind === "cost" && !isPurchaseCategory(item.costCategory));
 
   const openCreate = (kind: ProjectAmountKind) => {
     setEditingId(null);
@@ -187,18 +196,41 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
         />
       </div>
 
-      <div className="grid gap-3 rounded-[10px] bg-[#f5f6f8] px-3 py-3 sm:grid-cols-3 dark:bg-muted/40">
-        <Metric label="예정 매입 합계" value={cost} />
-        <Metric label="실제 지급 합계" value={costs.paid} />
-        <Metric label="미지급 잔액" value={costs.remaining} />
-        <Metric label="예상 영업이익" value={operatingProfit} />
-        <Metric label="예상 당기순이익" value={netIncome} />
-        <Metric label="실제 지출 기준 차액" value={calculateOperatingProfit(revenue, costs.paid)} />
-        <div className="rounded-[9px] px-3 py-2.5 text-[11.5px] text-muted-foreground">
-          <p>집계 기준</p>
-          <p className="mt-1 font-medium text-foreground">예상 이익: 매출 − 예정 매입. 지출 기준 차액: 매출 − 실제 지급 (미지급 비용·매출 미수금 미반영, 확정 이익 아님).</p>
-        </div>
+      <div className="grid gap-px overflow-hidden rounded-xl border border-border bg-border xl:grid-cols-2">
+        <section aria-label="예상 이익" className="space-y-2 bg-card p-3">
+          <h3 className="px-3 text-sm font-semibold">예상 이익</h3>
+          <div className="grid grid-cols-2 gap-1">
+            <Metric label="예상 영업이익" value={operatingProfit} />
+            <Metric label="예상 당기순이익" value={netIncome} />
+          </div>
+          <p className="px-3 text-xs text-muted-foreground">매출 − 예정 매입. 당기순이익은 기존 19% 관리 차감 기준입니다.</p>
+        </section>
+        <section aria-label="실제 입금·지급 기준 잔액" className="space-y-2 bg-card p-3">
+          <h3 className="px-3 text-sm font-semibold">실제 입금·지급 기준 잔액</h3>
+          <div className="grid grid-cols-2 gap-1">
+            <Metric label="확인된 입출금 차액" value={cash.balance} />
+            <Metric label="미지급 잔액" value={costs.remaining} />
+            <Metric label="실제 입금 합계" value={cash.received} />
+            <Metric label="실제 지급 합계" value={cash.disbursed} />
+          </div>
+          <p className="px-3 text-xs text-muted-foreground">입금일이 기록된 매출 − 확인된 지급. 확정 이익이 아닙니다.
+            {cash.unconfirmedRevenue > 0 && ` 입금일 미확인 ${cash.unconfirmedRevenue}건(${formatAmount(cash.unconfirmedRevenueAmount)})은 제외.`}
+            {cash.undatedDisbursements > 0 && ` 지급일 미정 ${cash.undatedDisbursements}건은 지급액에 포함.`}
+          </p>
+        </section>
       </div>
+      {unclassified.length > 0 && <details className="rounded-xl border border-border">
+        <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">매입 분류 확인 · {unclassified.length}건</summary>
+        <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">미분류여도 프로젝트 예정 매입과 확인된 지급액에는 포함됩니다. 분류는 매입 분석용입니다. 사용일이 미정이면 비워 두세요.</p>
+        <ul className="divide-y divide-border">{unclassified.map(row => {
+          const hint = purchaseCategoryHint(row.label, row.memo);
+          return <li key={row.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
+            <div className="min-w-0 text-sm"><p className="break-words font-medium">{row.label ?? "매입 항목"} · {formatAmount(row.amount)}</p>
+              <p className="text-xs text-muted-foreground">{hint ? `분류 후보: ${PURCHASE_CATEGORIES[hint]} · ` : ""}사용일 {row.usedOn ?? "미정"}</p></div>
+            {canEditPurchaseMetadata && <PurchaseMetadataEditor id={row.id} source="project" category={null} usedOn={row.usedOn ?? null} today={today} />}
+          </li>;
+        })}</ul>
+      </details>}
 
       <Dialog open={editorOpen} onOpenChange={(open) => { if (!isPending) setEditorOpen(open); }}>
         <DialogContent className="sm:max-w-md">

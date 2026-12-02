@@ -21,6 +21,33 @@ export function calculateNetIncome(revenue: number | null, cost: number | null):
   return operatingProfit === null ? null : Math.trunc(operatingProfit * NET_INCOME_RATE);
 }
 
+export function projectCashPosition(rows: readonly {
+  kind: string; amount: number; paidDate?: string | null;
+  payments?: readonly { amount: number; paidDate: string | null }[];
+}[], today: string) {
+  const isRecordedDate = (value: string | null | undefined) => {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value > today) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  let received = 0, disbursed = 0, unconfirmedRevenue = 0, unconfirmedRevenueAmount = 0, undatedDisbursements = 0, hasCashRecord = false;
+  for (const row of rows) {
+    if (row.kind === "revenue") {
+      if (!isRecordedDate(row.paidDate)) { unconfirmedRevenue++; unconfirmedRevenueAmount += row.amount; continue; }
+      hasCashRecord = true;
+      received += row.amount;
+    } else if (row.kind === "cost") {
+      for (const payment of row.payments ?? []) {
+        if (payment.paidDate && !isRecordedDate(payment.paidDate)) continue;
+        hasCashRecord = true;
+        disbursed += payment.amount;
+        if (!payment.paidDate) undatedDisbursements++;
+      }
+    }
+  }
+  return { received, disbursed, balance: hasCashRecord ? received - disbursed : null, unconfirmedRevenue, unconfirmedRevenueAmount, undatedDisbursements };
+}
+
 /** 프로젝트와 같은 19% 관리 차감 후, 카드값은 순이익에서 별도 차감한다. */
 export function calculateCompanyNetIncome({ revenue, cost, card }: { revenue: number; cost: number; card: number }): number {
   return Math.trunc((revenue - cost) * NET_INCOME_RATE) - card;
