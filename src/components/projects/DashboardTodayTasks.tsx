@@ -19,7 +19,7 @@ export function DashboardTodayTasks({ tasks, today, sales = [], showProjects = t
         priority: group === "overdue" ? 0 : group === "due" ? 1 : 2 };
     }),
     ...sales.map(item => ({ key: `crm:${item.id}`, href: crmLeadHref(item.id), title: item.title, context: "영업 후속",
-      date: item.nextContactOn, label: item.label, overdue: item.nextContactOn < today, priority: item.nextContactOn < today ? 0 : 2 })),
+      date: item.nextContactOn ?? today, label: item.label, overdue: item.label === "연락 기한 지남", priority: item.label === "연락 기한 지남" ? 0 : 2 })),
   ];
   if (sales.length) rows.sort((a, b) => a.priority - b.priority || a.date.localeCompare(b.date));
   return (

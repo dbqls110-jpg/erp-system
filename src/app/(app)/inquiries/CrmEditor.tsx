@@ -14,7 +14,7 @@ import { formatRecordNumber } from "@/lib/recordNumber";
 export type CrmEditorState = { kind: "create"; requestId: string } | { kind: "change"; requestId: string; lead: CrmLeadView; action: CrmChangeKind };
 type ProjectOption = Extract<Awaited<ReturnType<typeof searchCrmProjectsAction>>, { ok: true }>["items"][number];
 const control = "min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring";
-const actionLabel = { quote_sent: "견적 보냄", called: "전화함", replied: "답변함", schedule: "다음 연락 잡기",
+const actionLabel = { quote_sent: "견적 보냄", called: "전화함", replied: "답변함", customer_reply: "고객 회신 받음", schedule: "다음 연락 잡기",
   won: "수주 · 기존 프로젝트 연결", closed: "영업 종료", reassign: "담당 변경" } satisfies Record<CrmChangeKind, string>;
 
 export function CrmEditor({ state, today, assignees, onClose, onSave }: {
@@ -28,7 +28,7 @@ export function CrmEditor({ state, today, assignees, onClose, onSave }: {
   const [projectId, setProjectId] = useState("");
   const [pending, start] = useTransition();
   const [searching, startSearch] = useTransition();
-  const showsDate = kind === "quote_sent" || kind === "called" || kind === "replied";
+  const showsDate = kind === "quote_sent" || kind === "called" || kind === "replied" || kind === "customer_reply";
   function search() {
     setProjectId("");
     setOptions(null);
@@ -89,7 +89,7 @@ export function CrmEditor({ state, today, assignees, onClose, onSave }: {
                 : <p className="text-xs text-muted-foreground" role="status">{options ? "일치하는 프로젝트가 없습니다." : "검색어를 비우고 검색하면 최근 프로젝트를 보여줍니다."}</p>}
               <p className="text-xs text-muted-foreground">기존 프로젝트에만 연결합니다. 금액과 마감일은 변경하지 않습니다.</p>
             </> : kind === "closed" ? <p className="text-sm">종료를 저장하면 이 건이 후속 연락 목록에서 빠집니다.</p> : <div className="grid gap-2 sm:grid-cols-2">
-              {showsDate && <div className="min-w-0 space-y-1.5"><Label htmlFor="crm-happened">{kind === "quote_sent" ? "견적 보낸 날" : "실제 연락일"} *</Label><Input className="w-full" id="crm-happened" type="date" name="happenedOn" defaultValue={today} max={today} required /></div>}
+              {showsDate && <div className="min-w-0 space-y-1.5"><Label htmlFor="crm-happened">{kind === "quote_sent" ? "견적 보낸 날" : kind === "customer_reply" ? "고객 회신 받은 날" : "실제 연락일"} *</Label><Input className="w-full" id="crm-happened" type="date" name="happenedOn" defaultValue={today} max={today} required /></div>}
               <div className="min-w-0 space-y-1.5"><Label htmlFor="crm-next-date">다음 연락일</Label><Input className="w-full" id="crm-next-date" type="date" name="nextContactOn" defaultValue={lead.nextContactOn ?? ""} aria-describedby="crm-next-help" />
                 <p id="crm-next-help" className="text-xs text-muted-foreground">비우면 연락일 미정으로 남습니다.</p></div>
             </div>}

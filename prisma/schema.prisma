@@ -317,6 +317,7 @@ enum CrmStage {
 
 enum CrmActivityKind {
   replied
+  customer_reply
   called
   quote_sent
   schedule
@@ -424,6 +425,8 @@ model ProjectAmount {
   expectedPaymentDate String? // YYYY-MM-DD, 입금 예정일
 
   costSettled Boolean @default(false)
+  costCategory String?
+  usedOn String?
   payments ProjectCostPayment[]
 
   createdAt DateTime @default(now())
@@ -620,6 +623,8 @@ model CompanyFinanceEntry {
   invoiceDate         String?
   paidDate            String?
   expectedPaymentDate String?
+  costCategory String?
+  usedOn String?
   title       String
   amount      Float
   memo        String?

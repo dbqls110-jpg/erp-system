@@ -2,8 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { getAccessibleMenus } from "@/lib/permissions";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Clock, FolderKanban, Banknote, Calendar, CalendarCheck, Palmtree, MessageCircle, MapPinned } from "lucide-react";
-import { format } from "date-fns";
-import { ko } from "date-fns/locale";
 import Link from "next/link";
 import { summarizeAttendance } from "@/lib/attendanceSummary";
 import { getUnreadCount } from "@/app/actions/message";
@@ -14,24 +12,16 @@ import { calculateBudgetMetrics } from "@/lib/financeMetrics";
 import { fixedExpenseMonthWhere, monthKey } from "@/lib/fixedExpenseMonths";
 import { getVenueWeekRange } from "@/lib/venueKpi";
 import { getHostRegisteredSpacesForWeek } from "@/lib/spaceDatabaseSync";
-import { currentKoreanDateKey } from "@/lib/dateFormat";
+import { formatKoreanTime, koreanDashboardPeriod } from "@/lib/dateFormat";
 import { listProjectAttentionTasks } from "@/lib/projectTasks";
 import { todayProjectTasks } from "@/lib/projectTaskPolicy";
 import { DashboardTodayTasks } from "@/components/projects/DashboardTodayTasks";
 import { getCrmToday } from "@/lib/crm";
 
 export default async function DashboardPage() {
-  const today = format(new Date(), "yyyy-MM-dd");
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-
-  const monthStr = String(month).padStart(2, "0");
-  const monthStart = `${year}-${monthStr}-01`;
-  const monthEnd = `${year}-${monthStr}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
+  const { today, month, year, monthStart, monthEnd, weekLater } = koreanDashboardPeriod(now);
   const viewMonth = monthKey(year, month);
-
-  const weekLater = format(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000), "yyyy-MM-dd");
 
   const viewer = (await getCalendarViewer())!;
   if (getDashboardAudience(viewer) === "external") {
@@ -74,7 +64,7 @@ export default async function DashboardPage() {
 
   // 근태 쿼리 2개 → 1개로 통합 (today 포함 이번달 전체)
   const venueWeek = getVenueWeekRange(now);
-  const taskToday = currentKoreanDateKey();
+  const taskToday = today;
   const [monthlyAttendance, activeProjects, budget, expenses, upcomingEvents, leaveBalance, fixedExpenses, venueKpiRows, attentionTasks, sales] = await Promise.all([
     prisma.attendance.findMany({
       where: { userId: viewer.id, date: { gte: monthStart, lte: today } },
@@ -133,9 +123,9 @@ export default async function DashboardPage() {
       menuKey: "attendance",
       title: "오늘 출근",
       icon: <Clock size={16} className="text-primary" />,
-      value: attendance?.clockIn ? format(new Date(attendance.clockIn), "HH:mm") : "미출근",
+      value: attendance?.clockIn ? formatKoreanTime(attendance.clockIn) : "미출근",
       sub: attendance?.clockOut
-        ? `퇴근 ${format(new Date(attendance.clockOut), "HH:mm")}`
+        ? `퇴근 ${formatKoreanTime(attendance.clockOut)}`
         : attendance?.clockIn ? "근무 중" : "-",
     },
     {
@@ -200,7 +190,7 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-4">
       <div>
-        <p className="mt-1 text-[13px] text-muted-foreground">{format(now, "yyyy년 M월 d일 (eee)", { locale: ko })}</p>
+        <p className="mt-1 text-[13px] text-muted-foreground">{new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeZone: "Asia/Seoul" }).format(now)}</p>
       </div>
 
       <div className="grid grid-cols-1 gap-[14px] @md/main:grid-cols-2 @xl/main:grid-cols-4">

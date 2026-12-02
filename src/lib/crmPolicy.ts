@@ -2,19 +2,51 @@ export class CrmInputError extends Error {}
 
 export const CRM_STAGE_LABELS = { new: "신규", contacted: "상담 중", quote_sent: "견적 발송", won: "수주", closed: "종료" };
 export type CrmStage = keyof typeof CRM_STAGE_LABELS;
-export type CrmAttention = "overdue" | "today" | "unanswered" | "unscheduled";
-export type CrmDueItem = { id: string; title: string; nextContactOn: string; label: "연락 기한 지남" | "오늘 연락" };
-export type CrmChangeKind = "quote_sent" | "called" | "replied" | "schedule" | "won" | "closed" | "reassign";
+export type CrmAttention = "overdue" | "today" | "unanswered" | "quote_waiting" | "unscheduled";
+const dueLabels = { overdue: "연락 기한 지남", today: "오늘 연락", unanswered: "신규 미응답", quote_waiting: "견적 회신 확인" } as const;
+export type CrmDueItem = { id: string; title: string; nextContactOn: string | null; label: typeof dueLabels[keyof typeof dueLabels] };
+export type CrmChangeKind = "quote_sent" | "called" | "replied" | "customer_reply" | "schedule" | "won" | "closed" | "reassign";
+export type CrmExchange = { kind: "quote_sent" | "customer_reply"; happenedOn: string };
+export const CRM_ACTIVITY_LABELS = {
+  quote_sent: "견적 보냄", called: "전화함", replied: "답변함", customer_reply: "고객 회신 받음",
+  schedule: "다음 연락일 변경", won: "수주", closed: "영업 종료", reassign: "담당 변경",
+} satisfies Record<CrmChangeKind, string>;
+type CrmAttentionInput = { stage: CrmStage; nextContactOn: string | null; lastExchange?: CrmExchange | null };
 
 export function crmLeadHref(leadId: string) {
   const id = encodeURIComponent(leadId);
   return `/inquiries?view=crm&lead=${id}#crm-row-${id}`;
 }
 
-export function crmAttention(row: { stage: CrmStage; nextContactOn: string | null }, today: string): CrmAttention | null {
+export function crmAttention(row: CrmAttentionInput, today: string): CrmAttention | null {
   if (row.stage === "won" || row.stage === "closed") return null;
   if (row.nextContactOn) return row.nextContactOn < today ? "overdue" : row.nextContactOn === today ? "today" : null;
-  return row.stage === "new" ? "unanswered" : "unscheduled";
+  if (row.stage === "new") return "unanswered";
+  if (row.stage === "quote_sent" && row.lastExchange?.kind === "quote_sent") {
+    const ageDays = (Date.parse(today) - Date.parse(row.lastExchange.happenedOn)) / 86_400_000;
+    if (ageDays >= 3) return "quote_waiting";
+  }
+  return "unscheduled";
+}
+
+export function crmTodayItem(row: CrmAttentionInput & { id: string; title: string }, today: string): CrmDueItem | null {
+  const bucket = crmAttention(row, today);
+  if (!bucket || bucket === "unscheduled") return null;
+  return { id: row.id, title: row.title, nextContactOn: row.nextContactOn, label: dueLabels[bucket] };
+}
+
+type CrmSearchRow = {
+  customerName: string; title: string; phone: string; email: string;
+  ownerName: string; lastNote: string; linkedProjectLabel?: string | null;
+};
+
+export function matchesCrmSearch(row: CrmSearchRow, query: string) {
+  const normalize = (value: string) => value.trim().normalize("NFKC").toLocaleLowerCase("ko-KR");
+  const needle = normalize(query);
+  if (!needle) return true;
+  if ([row.customerName, row.title, row.email, row.ownerName, row.lastNote, row.linkedProjectLabel ?? ""].some(value => normalize(value).includes(needle))) return true;
+  const phone = needle.replace(/\D/g, "");
+  return /^[\d\s()+.-]+$/.test(needle) && phone.length >= 4 && normalize(row.phone).replace(/\D/g, "").includes(phone);
 }
 
 function input(value: unknown): Record<string, unknown> {
@@ -58,7 +90,7 @@ export function parseCrmChange(value: unknown) {
   if (draft.kind === "closed") return { ...shared, kind: "closed" } as const;
   const nextContactOn = date(draft.nextContactOn);
   if (draft.kind === "schedule") return { ...shared, kind: "schedule", nextContactOn } as const;
-  if (draft.kind === "quote_sent" || draft.kind === "called" || draft.kind === "replied") {
+  if (draft.kind === "quote_sent" || draft.kind === "called" || draft.kind === "replied" || draft.kind === "customer_reply") {
     const happenedOn = date(draft.happenedOn, true);
     if (!happenedOn) throw new CrmInputError("실제 연락 날짜를 입력해 주세요.");
     return { ...shared, kind: draft.kind, happenedOn, nextContactOn } as const;

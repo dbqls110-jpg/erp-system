@@ -34,7 +34,6 @@ describe("회사 재무 필터 페이지", () => {
     ["dbqls110@gmail.com", "admin", true, 2],
     ["other@example.com", "admin", true, 0],
     ["qkrtjrdud952@gmail.com", "manager", true, 0],
-    ["dbqls110@gmail.com", "admin", false, 0],
   ])("메뉴 수정 권한이 있어도 본인 계정만 날짜 수정 버튼을 본다: %s", async (email, role, active, count) => {
     mocks.session.mockResolvedValue({ user: { id: "user-1", email, role, active } });
     mocks.edit.mockResolvedValue(true);
@@ -42,6 +41,12 @@ describe("회사 재무 필터 페이지", () => {
     mocks.amounts.mockResolvedValue([{ id: "amount-1", projectId: "p1", kind: "revenue", amount: 2000, createdAt: new Date("2026-10-01"), project: { name: "날짜 미정 프로젝트", company: "인포피아" } }]);
     const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ year: "2026" }) }));
     expect(html.match(/날짜 수정<\/button>/g) ?? []).toHaveLength(count);
+  });
+  it("비활성 계정에는 기존 장부도 매입 분석도 내려주지 않는다", async () => {
+    mocks.session.mockResolvedValue({ user: { id: "user-1", email: "dbqls110@gmail.com", role: "admin", active: false } });
+    await expect(Page({ searchParams: Promise.resolve({ view: "purchases" }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(mocks.entries).not.toHaveBeenCalled();
+    expect(mocks.amounts).not.toHaveBeenCalled();
   });
   it("합계·상세 내역·월 표시가 같은 필터 자료를 사용한다", async () => {
     mocks.entries.mockResolvedValue([

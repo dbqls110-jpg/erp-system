@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { changeCrmLead, registerCrmLead, searchCrmProjects } from "@/lib/crm";
+import { changeCrmLead, getCrmHistory, registerCrmLead, searchCrmProjects } from "@/lib/crm";
 import { currentKoreanDateKey } from "@/lib/dateFormat";
 import { CrmInputError } from "@/lib/crmPolicy";
 
@@ -13,6 +13,8 @@ export async function registerCrmLeadAction(value: unknown) {
   try {
     const data = await registerCrmLead(value);
     revalidatePath("/inquiries");
+    revalidatePath("/dashboard");
+    revalidatePath("/projects");
     return { ok: true, ...data } as const;
   } catch (error) { return actionError(error); }
 }
@@ -31,4 +33,9 @@ export async function searchCrmProjectsAction(query: unknown) {
   try {
     return { ok: true, items: await searchCrmProjects(query) } as const;
   } catch (error) { return actionError(error); }
+}
+
+export async function getCrmHistoryAction(leadId: unknown, page: unknown) {
+  try { return { ok: true, ...await getCrmHistory(leadId, page) } as const; }
+  catch (error) { return actionError(error); }
 }

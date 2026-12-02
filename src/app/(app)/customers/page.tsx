@@ -1,5 +1,5 @@
 import { getServerSession } from "next-auth";
-import type { Prisma } from "@prisma/client";
+import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { canEditMenu, requireMenuAccess } from "@/lib/permissions";
 import { Building2, Download, RefreshCw } from "lucide-react";
@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { RecordNumber } from "@/components/ui/record-number";
-import { parseRecordNumber } from "@/lib/recordNumber";
+import { customerListHref, customerListQuery, parseCustomerListFilters } from "@/lib/customerList";
 import { RESPONSIVE_CONTENT_SELECT_CLASS } from "@/lib/selectStyles";
 import { PageIntro } from "@/components/ui/page-intro";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -24,43 +24,21 @@ import { redirect } from "next/navigation";
 
 type CustomerSearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-const CATEGORY_BY_QUERY = { customer: "고객사", partner: "협력사", supplier: "공급사" } as const;
-const STATUS_BY_QUERY = { active: "거래중", pending: "보류", closed: "종료" } as const;
-
 export default async function CustomersPage({ searchParams }: { searchParams?: CustomerSearchParams }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id || session.user.active === false) redirect("/login");
   if (isExternal(session.user)) redirect("/dashboard");
   await requireMenuAccess(session.user.id, "customers", session.user.role);
 
-  const params = await searchParams;
-  const categoryParam = typeof params?.category === "string" ? params.category : "all";
-  const statusParam = typeof params?.status === "string" ? params.status : "all";
-  const industryParam = typeof params?.industry === "string" ? params.industry.trim() : "";
-  const keyword = typeof params?.q === "string" ? params.q.trim() : "";
-  const category = CATEGORY_BY_QUERY[categoryParam as keyof typeof CATEGORY_BY_QUERY];
-  const status = STATUS_BY_QUERY[statusParam as keyof typeof STATUS_BY_QUERY];
-  const where: Prisma.CustomerWhereInput = {};
-
-  if (category) where.category = category;
-  if (status) where.status = status;
-  if (industryParam) where.industry = industryParam;
-  if (keyword) {
-    const number = parseRecordNumber("customer", keyword);
-    where.OR = [
-      { name: { contains: keyword, mode: "insensitive" } },
-      { manager: { contains: keyword, mode: "insensitive" } },
-      { industry: { contains: keyword, mode: "insensitive" } },
-      ...(number === null ? [] : [{ recordNumber: { is: { number } } }]),
-    ];
-  }
+  const filters = parseCustomerListFilters(await searchParams);
+  const { category: categoryParam, status: statusParam, industry: industryParam, q: keyword, sort, size, page } = filters;
+  const query = customerListQuery(filters);
 
   // 권한 확인 후 독립적인 목록·수정 권한 조회만 병렬로 실행한다.
-  const [canEdit, rows, industryRows] = await Promise.all([
-    canEditMenu(session!.user.id, "customers", session!.user.role),
+  const [canEdit, rows, industryRows, count] = await Promise.all([
+    canEditMenu(session.user.id, "customers", session.user.role),
     prisma.customer.findMany({
-      where,
-      orderBy: { updatedAt: "desc" },
+      ...query,
       include: { recordNumber: { select: { number: true } }, _count: { select: { quotes: true } }, projects: { include: { project: { select: { id: true, name: true } } } } },
     }),
     prisma.customer.findMany({
@@ -69,16 +47,19 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
       distinct: ["industry"],
       select: { industry: true },
     }),
+    prisma.customer.count({ where: query.where }),
   ]);
+  const lastPage = Math.max(1, Math.ceil(count / size));
+  if (page > lastPage) redirect(customerListHref("/customers", filters, lastPage));
   const industries = industryRows.flatMap((row) => (row.industry ? [row.industry] : []));
-  const hasFilters = Boolean(keyword || category || status || industryParam);
+  const hasFilters = Boolean(keyword || categoryParam !== "all" || statusParam !== "all" || industryParam);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PageIntro>고객 정보와 연결된 프로젝트를 확인합니다.</PageIntro>
         <div className="flex gap-2">
-          <a href="/customers" className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-border bg-background px-3.5 text-[13px] font-semibold hover:bg-muted hover:text-foreground">
+          <a href={customerListHref("/customers", filters)} className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-border bg-background px-3.5 text-[13px] font-semibold hover:bg-muted hover:text-foreground">
             <RefreshCw className="size-3.5" /> 새로고침
           </a>
           {canEdit && <CustomerCreateButton industries={industries} />}
@@ -89,7 +70,7 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
         <CardContent>
           {/* 필터는 한 줄로. 세로로 쌓으면 넓은 화면에서 카드 80% 가 빈다.
               라벨은 칸 위에 — 공간 DB 검색과 같은 결. 셀렉트는 입력칸과 같은 흰 배경·1px 선. */}
-          <form method="get" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[10rem_12rem_10rem_minmax(0,1fr)_auto] lg:items-end">
+          <form id="customer-filters" method="get" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[10rem_12rem_10rem_minmax(0,1fr)_auto] lg:items-end">
             <label className="space-y-1.5 text-[12px]">
               <span className="block text-muted-foreground">분류</span>
               <select id="customer-category" name="category" defaultValue={categoryParam} className="h-9 w-full rounded-[10px] border border-border bg-background px-3 text-[13px] text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/30">
@@ -122,11 +103,12 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
       </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm">총 <span className="font-semibold text-primary">{rows.length}</span>건</p>
+        <p className="text-sm">총 <span className="font-semibold text-primary">{count}</span>건 · {page}/{lastPage} 페이지</p>
         <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto sm:flex-row sm:items-center">
-          <Button variant="outline" className="shrink-0"><Download className="size-3.5" /> 엑셀 다운로드</Button>
-          <select defaultValue="updated" aria-label="정렬" className={`h-9 ${RESPONSIVE_CONTENT_SELECT_CLASS} rounded-[10px] border border-border bg-background px-3 text-[13px] text-foreground`}><option value="updated">최종수정일순</option><option value="name">회사명순</option></select>
-          <select defaultValue="10" aria-label="페이지 크기" className={`h-9 ${RESPONSIVE_CONTENT_SELECT_CLASS} rounded-[10px] border border-border bg-background px-3 text-[13px] text-foreground`}><option value="10">10개씩 보기</option><option value="20">20개씩 보기</option><option value="50">50개씩 보기</option></select>
+          <a href={customerListHref("/api/customers/export", filters, 1)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"><Download className="size-3.5" aria-hidden="true" /> 엑셀 다운로드</a>
+          <select form="customer-filters" name="sort" defaultValue={sort} aria-label="정렬" className={`h-9 ${RESPONSIVE_CONTENT_SELECT_CLASS} rounded-[10px] border border-border bg-background px-3 text-[13px] text-foreground`}><option value="updated">최종수정일순</option><option value="name">회사명순</option></select>
+          <select form="customer-filters" name="size" defaultValue={String(size)} aria-label="페이지 크기" className={`h-9 ${RESPONSIVE_CONTENT_SELECT_CLASS} rounded-[10px] border border-border bg-background px-3 text-[13px] text-foreground`}><option value="10">10개씩 보기</option><option value="20">20개씩 보기</option><option value="50">50개씩 보기</option></select>
+          <Button form="customer-filters" type="submit" variant="outline">적용</Button>
         </div>
       </div>
 
@@ -172,6 +154,10 @@ export default async function CustomersPage({ searchParams }: { searchParams?: C
           </div>
         </CardContent>
       </Card>
+      {lastPage > 1 && <nav aria-label="고객 목록 페이지" className="flex items-center justify-end gap-3 text-sm">
+        {page > 1 && <Link className="rounded-md border border-border px-3 py-2 hover:bg-muted" href={customerListHref("/customers", filters, page - 1)}>이전</Link>}
+        {page < lastPage && <Link className="rounded-md border border-border px-3 py-2 hover:bg-muted" href={customerListHref("/customers", filters, page + 1)}>다음</Link>}
+      </nav>}
     </div>
   );
 }

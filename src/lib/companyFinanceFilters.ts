@@ -2,7 +2,7 @@ import { COMPANY_NAMES, normalizeCompany, type CompanyFinanceEntryType, type Com
 import { REVENUE_DATES_MISSING, revenueDateWhere } from "@/lib/revenueDates";
 
 type SearchValue = string | string[] | undefined;
-export type CompanyFinanceSearchParams = { year?: SearchValue; month?: SearchValue; company?: SearchValue; type?: SearchValue; q?: SearchValue };
+export type CompanyFinanceSearchParams = { year?: SearchValue; month?: SearchValue; company?: SearchValue; type?: SearchValue; q?: SearchValue; view?: SearchValue; category?: SearchValue; basis?: SearchValue };
 export const COMPANY_FINANCE_TYPES = { revenue: "매출", cost: "매입", card: "카드값" } satisfies Record<CompanyFinanceEntryType, string>;
 export const COMPANY_FINANCE_SEARCH_LIMIT = 80;
 export type CompanyFinanceFilters = {

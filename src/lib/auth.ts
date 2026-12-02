@@ -6,13 +6,14 @@ import { DOT_ACCOUNT_ID, DOT_ROLE } from "@/lib/dotPolicy";
 import { prisma } from "@/lib/prisma";
 import { notifyAdminsOfSignup } from "@/lib/signupNotice";
 import { becameInternal, shouldAutoClockIn } from "@/lib/autoAttendance";
+import { currentKoreanDateKey } from "@/lib/dateFormat";
 
 /** role 을 DB 에서 다시 읽는 주기. 짧을수록 반영이 빠르고 DB 왕복이 는다. */
 const ROLE_REFRESH_MS = 60_000;
 
 /** 오늘 출근을 찍는다. 이미 있으면 그대로 둔다(퇴근 시각 등을 덮지 않기 위해). */
 async function clockInToday(userId: string) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = currentKoreanDateKey();
   await prisma.$executeRaw`
     INSERT INTO attendances (id, "userId", date, "clockIn", "createdAt", "updatedAt")
     VALUES (gen_random_uuid()::text, ${userId}, ${today}, NOW(), NOW(), NOW())

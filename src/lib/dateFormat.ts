@@ -43,3 +43,13 @@ export function koreanDateKey(value: string | Date) {
 export function currentKoreanDateKey() {
   return koreanDateKey(new Date());
 }
+
+export function koreanDashboardPeriod(now: Date) {
+  const { year, month } = kstParts(now);
+  const prefix = `${year}-${pad(month)}`;
+  return {
+    today: koreanDateKey(now), year, month, monthStart: `${prefix}-01`,
+    monthEnd: `${prefix}-${pad(new Date(Date.UTC(year, month, 0)).getUTCDate())}`,
+    weekLater: koreanDateKey(new Date(now.getTime() + 7 * 86_400_000)),
+  };
+}

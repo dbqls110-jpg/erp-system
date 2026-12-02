@@ -8,8 +8,8 @@ import { canAccessMenu, canEditMenu } from "@/lib/permissions";
 import { getInquiries } from "@/lib/inquirySheet";
 import { inquiryKey } from "@/lib/inquiryNotificationKeys";
 import { projectWhereForViewer } from "@/lib/projectVisibility";
-import { parseRecordNumber } from "@/lib/recordNumber";
-import { CrmInputError, parseCrmRegistration, parseCrmChange, type CrmDueItem } from "@/lib/crmPolicy";
+import { formatRecordNumber, parseRecordNumber } from "@/lib/recordNumber";
+import { CrmInputError, parseCrmRegistration, parseCrmChange, crmTodayItem, type CrmDueItem, type CrmExchange } from "@/lib/crmPolicy";
 
 const principalSelect = { id: true, email: true, name: true, role: true, active: true, isAgent: true, partnerId: true, customerId: true, venueId: true } satisfies Prisma.UserSelect;
 type CrmViewer = Prisma.UserGetPayload<{ select: typeof principalSelect }>;
@@ -29,12 +29,24 @@ async function requireCrmViewer(write = false) {
   return viewer;
 }
 
+const exchangeSelect = {
+  where: { kind: { in: ["quote_sent", "customer_reply"] }, happenedOn: { not: null } },
+  select: { kind: true, happenedOn: true },
+  orderBy: [{ happenedOn: "desc" }, { recordedAt: "desc" }, { id: "desc" }], take: 1,
+} satisfies Prisma.CrmLead$activitiesArgs;
+
+function latestExchange(activities: readonly { kind: string; happenedOn: string | null }[]): CrmExchange | null {
+  const latest = activities[0];
+  return latest?.happenedOn && (latest.kind === "quote_sent" || latest.kind === "customer_reply")
+    ? { kind: latest.kind, happenedOn: latest.happenedOn } : null;
+}
+
 const leadSelect = {
   id: true, source: true, sourceKey: true, title: true, customerName: true, phone: true, email: true,
   ownerId: true, ownerName: true, stage: true, version: true, nextContactOn: true, lastContactOn: true,
-  quoteSentOn: true, lastNote: true, projectId: true,
+  quoteSentOn: true, lastNote: true, projectId: true, activities: exchangeSelect,
 } satisfies Prisma.CrmLeadSelect;
-export type CrmLeadView = Prisma.CrmLeadGetPayload<{ select: typeof leadSelect }>;
+export type CrmLeadView = Omit<Prisma.CrmLeadGetPayload<{ select: typeof leadSelect }>, "activities"> & { lastExchange?: CrmExchange | null; linkedProjectLabel?: string | null };
 export type CrmAssignee = { id: string; name: string };
 
 async function crmAssignees(): Promise<CrmAssignee[]> {
@@ -54,20 +66,56 @@ export async function getCrmView() {
     prisma.crmLead.findMany({ select: leadSelect, orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
     canEditMenu(viewer.id, "inquiries", viewer.role), canAccessMenu(viewer.id, "projects"),
   ]);
-  return { items: canLink ? items : items.map(row => ({ ...row, projectId: null })), viewerId: viewer.id, canEdit, canLink: canLink && canEdit,
+  const ids = items.flatMap(row => row.projectId ? [row.projectId] : []);
+  const projects = canLink && ids.length ? await prisma.project.findMany({
+    where: { AND: [{ id: { in: [...new Set(ids)] } }, projectWhereForViewer(viewer)] },
+    select: { id: true, name: true, recordNumber: { select: { number: true } } },
+  }) : [];
+  const projectById = new Map(projects.map(project => [project.id, project]));
+  const leads: CrmLeadView[] = items.map(({ activities, ...row }) => {
+    const project = row.projectId ? projectById.get(row.projectId) : undefined;
+    return { ...row, projectId: project?.id ?? null, lastExchange: latestExchange(activities),
+      linkedProjectLabel: project ? [project.recordNumber ? formatRecordNumber("project", project.recordNumber.number) : null, project.name].filter(Boolean).join(" · ") : null };
+  });
+  return { items: leads, viewerId: viewer.id, canEdit, canLink: canLink && canEdit,
     assignees: canEdit ? await crmAssignees() : [] };
+}
+
+export async function getCrmHistory(leadId: unknown, page: unknown) {
+  await requireCrmViewer();
+  if (typeof leadId !== "string" || !/^[\w-]{1,100}$/.test(leadId) || typeof page !== "number" || !Number.isInteger(page) || page < 0 || page >= 1000) {
+    throw new CrmInputError("영업 건을 다시 선택해 주세요.");
+  }
+  const size = 20;
+  const rows = await prisma.crmActivity.findMany({
+    where: { leadId }, orderBy: [{ recordedAt: "desc" }, { id: "desc" }], take: size + 1, skip: page * size,
+    select: { id: true, kind: true, note: true, happenedOn: true, recordedAt: true, nextContactOn: true, actorId: true, assignedOwnerId: true },
+  });
+  const visible = rows.slice(0, size);
+  const ids = [...new Set(visible.flatMap(row => row.assignedOwnerId ? [row.actorId, row.assignedOwnerId] : [row.actorId]))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+  const nameById = new Map(users.map(row => [row.id, row.name]));
+  return { hasMore: page < 999 && rows.length > size, items: visible.map(({ actorId, assignedOwnerId, recordedAt, ...row }) => ({
+    ...row, recordedAt: recordedAt.toISOString(), actorName: nameById.get(actorId) ?? "담당자",
+    assignedOwnerName: assignedOwnerId ? nameById.get(assignedOwnerId) ?? "담당자" : null,
+  })) };
 }
 
 export async function getCrmToday(today: string): Promise<CrmDueItem[]> {
   const viewer = await crmViewer();
   if (!viewer) return [];
   const rows = await prisma.crmLead.findMany({
-    where: { ownerId: viewer.id, stage: { in: ["new", "contacted", "quote_sent"] }, nextContactOn: { lte: today } },
-    select: { id: true, title: true, nextContactOn: true }, orderBy: [{ nextContactOn: "asc" }, { id: "asc" }],
+    where: { ownerId: viewer.id, stage: { in: ["new", "contacted", "quote_sent"] }, OR: [
+      { nextContactOn: { lte: today } },
+      { nextContactOn: null, stage: { in: ["new", "quote_sent"] } },
+    ] },
+    select: { id: true, title: true, stage: true, nextContactOn: true, activities: exchangeSelect },
+    orderBy: [{ nextContactOn: "asc" }, { id: "asc" }],
   });
-  return rows.flatMap(({ id, title, nextContactOn }) => nextContactOn
-    ? [{ id, title, nextContactOn, label: nextContactOn < today ? "연락 기한 지남" : "오늘 연락" }]
-    : []);
+  return rows.flatMap(({ activities, ...row }) => {
+    const item = crmTodayItem({ ...row, lastExchange: latestExchange(activities) }, today);
+    return item ? [item] : [];
+  });
 }
 
 export async function registerCrmLead(value: unknown) {

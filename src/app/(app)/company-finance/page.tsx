@@ -22,6 +22,9 @@ import { resolveRevenueDate } from "@/lib/revenueDates";
 import { RevenueDatesButton } from "@/components/RevenueDatesButton";
 import { canEditRevenueDates } from "@/lib/revenueDateAccess";
 import { calculateCompanyNetIncome } from "@/lib/financeMetrics";
+import { PurchaseAnalysisPanel } from "./PurchaseAnalysisPanel";
+import { redirect } from "next/navigation";
+import { isExternal } from "@/lib/calendarVisibility";
 
 function formatWon(value: number) {
   return `${value.toLocaleString()}원`;
@@ -38,6 +41,8 @@ export default async function CompanyFinancePage({
 }) {
   const params = await searchParams;
   const session = await getServerSession(authOptions);
+  if (!session?.user.id || session.user.active === false) redirect("/login");
+  if (isExternal(session.user)) redirect("/dashboard");
   const canEditDates = canEditRevenueDates(session?.user);
 
   const currentYear = Number(currentKoreanDateKey().slice(0, 4));
@@ -47,6 +52,7 @@ export default async function CompanyFinancePage({
   const filterLabel = companyFinanceFilterLabel(filters);
   // 조회 필터는 권한이 아니다. 재무 권한을 먼저 확인한 뒤 두 장부를 병렬 조회한다.
   await requireMenuAccess(session!.user.id, "companyFinance", session!.user.role);
+  if (params.view === "purchases") return <PurchaseAnalysisPanel filters={filters} category={params.category} basis={params.basis} />;
   const [canEdit, canEditProjects, entries, projectAmounts] = await Promise.all([
     canEditMenu(session!.user.id, "companyFinance", session!.user.role),
     canEditMenu(session!.user.id, "projects", session!.user.role),
@@ -139,6 +145,7 @@ export default async function CompanyFinancePage({
           <p className="mt-1 text-xs text-muted-foreground">조회 날짜 기준: 매출은 실제 입금일 → 계산서 발행일 → 입금 예정일 순입니다. 기존 회사 장부의 발생일은 날짜 수정 전까지 보존합니다. 매입·카드값의 기존 기준은 유지합니다.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/company-finance?view=purchases&year=${year}&company=${encodeURIComponent(company)}${month === null ? "" : `&month=${month}`}`} className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">매입 분석</Link>
           <CompanyFinanceYearNav filters={filters} currentYear={currentYear} />
           {canEdit && <CompanyFinanceEntryForm defaultDate={defaultDate} canEditRevenueDates={canEditDates} />}
         </div>

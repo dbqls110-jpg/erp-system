@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { changeCrmLead, getCrmToday, getCrmView, registerCrmLead, searchCrmProjects } from "@/lib/crm";
+import { changeCrmLead, getCrmHistory, getCrmToday, getCrmView, registerCrmLead, searchCrmProjects } from "@/lib/crm";
 
 const session = vi.hoisted(() => vi.fn());
 const menu = vi.hoisted(() => ({ access: vi.fn(), edit: vi.fn() }));
@@ -53,7 +53,9 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
   it("견적 보냄과 연락일을 같은 저장으로 반영하고 오늘 할 일에서 한 건만 보인다", async () => {
     await Promise.all(Array.from({ length: 5 }, () => changeCrmLead(req, today)));
     expect(await prisma.crmActivity.count({ where: { leadId } })).toBe(1);
-    expect(await getCrmToday(today)).toEqual([expect.objectContaining({ id: leadId, nextContactOn: today, label: "오늘 연락" })]);
+    const tasks = await getCrmToday(today);
+    expect(tasks.filter(task => task.id === leadId)).toEqual([expect.objectContaining({ nextContactOn: today, label: "오늘 연락" })]);
+    expect(tasks).toEqual(expect.arrayContaining([expect.objectContaining({ label: "신규 미응답", nextContactOn: null })]));
     await expect(changeCrmLead({ ...req, requestId: `stale-${marker}`, nextContactOn: "2026-12-01" }, today)).rejects.toThrow();
   });
   it("권한이 없으면 오늘 할 일·조회·수정이 외부 계정에 노출되지 않는다", async () => {
@@ -62,6 +64,7 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
       expect(await getCrmToday(today)).toEqual([]);
       await expect(getCrmView()).rejects.toThrow();
       await expect(changeCrmLead(req, today)).rejects.toThrow();
+      await expect(getCrmHistory(leadId, 0)).rejects.toThrow();
     } finally { await prisma.user.update({ where: { id: owner.id }, data: { active: true } }); }
     menu.edit.mockResolvedValue(false);
     try { await expect(changeCrmLead(req, today)).rejects.toThrow(); }
@@ -74,7 +77,12 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
     finally { menu.access.mockResolvedValue(true); }
     await expect(changeCrmLead({ ...won, projectId: "missing-project" }, today)).rejects.toThrow();
     await changeCrmLead(won, today);
-    expect(await getCrmToday(today)).toEqual([]);
+    expect(await getCrmHistory(leadId, 0)).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ kind: "quote_sent", note: "견적 검토 확인" }), expect.objectContaining({ kind: "won" })]) });
+    expect((await getCrmView()).items.find(item => item.id === leadId)?.linkedProjectLabel).toContain("기존 행사");
+    menu.access.mockImplementation((_uid, k) => k !== "projects");
+    try { expect((await getCrmView()).items.find(item => item.id === leadId)).toMatchObject({ projectId: null, linkedProjectLabel: null }); }
+    finally { menu.access.mockResolvedValue(true); }
+    expect((await getCrmToday(today)).some(item => item.id === leadId)).toBe(false);
     expect(await prisma.crmLead.findUnique({ where: { id: leadId } })).toMatchObject({ stage: "won", projectId, nextContactOn: null });
     expect(await prisma.project.findUnique({ where: { id: projectId } })).toMatchObject({ deadline: "2026-12-25", revenue: 100000, progress: 25 });
     expect(await prisma.project.count()).toBe(1);
@@ -89,9 +97,9 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
     try {
       await expect(changeCrmLead({ ...draft, ownerId: external.id }, today)).rejects.toThrow("지정할 수 없는 담당자");
       await expect(getCrmView()).resolves.toMatchObject({ assignees: expect.arrayContaining([{ id: next.id, name: next.name }]) });
-      expect(await getCrmToday(today)).toEqual([expect.objectContaining({ id: transferId })]);
+      expect(await getCrmToday(today)).toEqual(expect.arrayContaining([expect.objectContaining({ id: transferId })]));
       await Promise.all([changeCrmLead(draft, today), changeCrmLead(draft, today)]);
-      expect(await getCrmToday(today)).toEqual([]);
+      expect((await getCrmToday(today)).some(item => item.id === transferId)).toBe(false);
       session.mockResolvedValue({ user: next });
       expect(await getCrmToday(today)).toEqual([expect.objectContaining({ id: transferId, nextContactOn: today })]);
       expect(await prisma.crmLead.findUnique({ where: { id: transferId } })).toMatchObject({ ownerId: next.id, ownerName: next.name, stage: "quote_sent", nextContactOn: today, lastNote: "원래 메모", version: 1 });
@@ -105,5 +113,20 @@ describe.skipIf(!enabled)("CRM: 실제 PostgreSQL 동시성·권한", () => {
   it("수주 연결 시 고유번호로 기존 프로젝트를 찾는다", async () => {
     const { number } = await prisma.projectRecordNumber.upsert({ where: { recordId: projectId }, create: { recordId: projectId }, update: {} });
     expect(await searchCrmProjects(`pj-${String(number).padStart(4, "0")}`)).toEqual([expect.objectContaining({ id: projectId, recordNumber: { number } })]);
+  });
+  it("답변 발신과 고객 회신을 구분하고 재발송 뒤에는 다시 챙긴다", async () => {
+    const id = `crm-exchange-${marker}`;
+    await prisma.crmLead.create({ data: { id, title: "재발송 행사", customerName: "가상 고객", email: "", phone: "", source: "phone", ownerId: owner.id, ownerName: owner.name } });
+    const actions = [
+      ["quote_sent", "2026-11-25"],
+      ["replied", "2026-11-26"],
+      ["customer_reply", "2026-11-27"],
+      ["quote_sent", "2026-11-30"],
+    ] as const;
+    for (const [version, [kind, happenedOn]] of actions.entries()) {
+      await changeCrmLead({ leadId: id, kind, happenedOn, nextContactOn: null, version, note: "", requestId: `ex-${marker}-${version}` }, today);
+      const due = await getCrmToday("2026-12-03");
+      expect(due.some(item => item.id === id && item.label === "견적 회신 확인")).toBe(version !== 2);
+    }
   });
 });

@@ -7,17 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { CRM_STAGE_LABELS, crmAttention, type CrmAttention, type CrmChangeKind } from "@/lib/crmPolicy";
+import { CRM_STAGE_LABELS, crmAttention, matchesCrmSearch, type CrmAttention, type CrmChangeKind } from "@/lib/crmPolicy";
 import type { CrmAssignee, CrmLeadView } from "@/lib/crm";
 import { cn } from "@/lib/utils";
 import { CrmEditor, type CrmEditorState } from "./CrmEditor";
+import { CrmHistory } from "./CrmHistory";
 
 const sourceNames = { website: "홈페이지", phone: "전화", referral: "소개" };
-const filters = { attention: "챙길 건", overdue: "기한 지남", unanswered: "신규 미응답", today: "오늘 연락", unscheduled: "연락일 미정", all: "전체 영업" };
+const filters = { attention: "챙길 건", overdue: "기한 지남", unanswered: "신규 미응답", today: "오늘 연락", quote_waiting: "견적 회신 확인", unscheduled: "연락일 미정", all: "전체 영업" };
 type Filter = keyof typeof filters;
 const quickFilters = ["attention", "overdue", "today"] as const satisfies readonly Filter[];
-const moreFilters = ["unanswered", "unscheduled", "all"] as const satisfies readonly Filter[];
-const ranks: Record<CrmAttention, number> = { overdue: 0, unanswered: 1, today: 2, unscheduled: 3 };
+const moreFilters = ["unanswered", "quote_waiting", "unscheduled", "all"] as const satisfies readonly Filter[];
+const ranks: Record<CrmAttention, number> = { overdue: 0, today: 1, unanswered: 2, quote_waiting: 3, unscheduled: 4 };
 const dateFmt = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: "UTC" });
 const columns = "lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.8fr)_minmax(0,.65fr)_minmax(0,1fr)_minmax(16rem,auto)] lg:items-center lg:gap-3";
 
@@ -32,14 +33,21 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
   const [limit, setLimit] = useState(30);
   const [editor, setEditor] = useState<CrmEditorState | null>(null);
   const [notice, setNotice] = useState("");
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [stage, setStage] = useState("");
+  const [source, setSource] = useState("");
+  const [assignee, setAssignee] = useState("");
   const needle = query.trim().normalize("NFKC").toLocaleLowerCase("ko-KR");
   const scoped = (needle
-    ? items.filter(row => [row.customerName, row.title].some(value => value.normalize("NFKC").toLocaleLowerCase("ko-KR").includes(needle)))
-    : onlyMine ? items.filter(row => row.ownerId === viewerId) : items).map(row => ({ row, bucket: crmAttention(row, today) }));
+    ? items.filter(row => matchesCrmSearch(row, needle))
+    : onlyMine && !assignee ? items.filter(row => row.ownerId === viewerId) : items)
+    .filter(row => (!stage || row.stage === stage) && (!source || row.source === source) && (!assignee || row.ownerId === assignee))
+    .map(row => ({ row, bucket: crmAttention(row, today) }));
+  const owners = [...new Map(items.map(row => [row.ownerId, row.ownerName]))];
   const matches = (bucket: CrmAttention | null, selected: Filter) => selected === "all" || (selected === "attention" ? bucket !== null : bucket === selected);
   const rows = scoped.filter(entry => needle || matches(entry.bucket, filter)).toSorted((a, b) =>
     Number(b.row.id === initialLead) - Number(a.row.id === initialLead)
-    || (a.bucket === null ? 4 : ranks[a.bucket]) - (b.bucket === null ? 4 : ranks[b.bucket])
+    || (a.bucket === null ? 5 : ranks[a.bucket]) - (b.bucket === null ? 5 : ranks[b.bucket])
     || (a.row.nextContactOn ?? "").localeCompare(b.row.nextContactOn ?? ""));
   function saved(message: string, created = false) {
     setNotice(message);
@@ -65,10 +73,19 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
     <div className="flex flex-wrap items-center gap-2">
       <label className="relative w-full sm:w-72">
         <span className="sr-only">고객명·영업 건 검색</span><Search aria-hidden="true" className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
-        <Input type="search" value={query} maxLength={120} placeholder="고객명·영업 건 검색" className="min-h-11 pl-9" onChange={event => { setQuery(event.target.value); setLimit(30); }} />
+        <Input type="search" value={query} maxLength={120} placeholder="고객·연락처·프로젝트 검색" className="min-h-11 pl-9" onChange={event => { setQuery(event.target.value); setLimit(30); }} />
       </label>
-      {needle && <p role="status" className="text-sm text-muted-foreground">전체 담당·상태에서 {rows.length}건 찾았습니다.</p>}
+      {needle && <p role="status" className="text-sm text-muted-foreground">검색 결과 {rows.length}건</p>}
     </div>
+    <details className="text-sm">
+      <summary className="w-fit cursor-pointer rounded-sm py-2 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">진행 상태·유입·담당 필터{(stage || source || assignee) && " · 적용 중"}</summary>
+      <div className="mt-1 flex flex-wrap gap-2">
+        <select aria-label="진행 상태" className="min-h-11 rounded-lg border border-input bg-background px-2" value={stage} onChange={event => { setStage(event.target.value); setFilter("all"); setLimit(30); }}><option value="">전체 상태</option>{Object.entries(CRM_STAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        <select aria-label="유입 경로" className="min-h-11 rounded-lg border border-input bg-background px-2" value={source} onChange={event => { setSource(event.target.value); setLimit(30); }}><option value="">전체 유입</option>{Object.entries(sourceNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        <select aria-label="특정 담당자" className="min-h-11 rounded-lg border border-input bg-background px-2" value={assignee} onChange={event => { setAssignee(event.target.value); setLimit(30); }}><option value="">지정 안 함</option>{owners.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+        {(stage || source || assignee) && <Button type="button" variant="ghost" onClick={() => { setStage(""); setSource(""); setAssignee(""); setFilter("attention"); }}>필터 초기화</Button>}
+      </div>
+    </details>
     {!needle && <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="연락 분류">
         {quickFilters.map(renderFilter)}
@@ -77,7 +94,7 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
       <div className="hidden sm:block">{ownerScope}</div>
       <details className="group w-full sm:hidden"><summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
         필터 더 보기 <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
-        {(!onlyMine || filter === "all" || filter === "unanswered" || filter === "unscheduled") && <span className="text-foreground">· {filters[filter]}{!onlyMine && " · 전체 담당"}</span>}
+        {(!onlyMine || moreFilters.some(value => value === filter)) && <span className="text-foreground">· {filters[filter]}{!onlyMine && " · 전체 담당"}</span>}
       </summary><div className="flex flex-wrap items-center gap-1.5 pb-1">{moreFilters.map(renderFilter)}{ownerScope}</div></details>
     </div>}
     {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
@@ -97,9 +114,9 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
           <div className="min-w-0 text-sm"><span className="break-words">{row.ownerName}</span><span className="ml-2 text-xs text-muted-foreground md:ml-0 md:block">{row.lastContactOn ? `마지막 ${dateLabel(row.lastContactOn)}` : "연락 미기록"}</span></div>
           <div><Badge variant="secondary">{CRM_STAGE_LABELS[row.stage]}</Badge></div>
           <div className="min-w-0 text-sm">
-            {row.projectId ? <Link href={`/projects/${row.projectId}`} className="font-medium underline underline-offset-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">연결된 프로젝트</Link>
+            {row.projectId ? <Link href={`/projects/${row.projectId}`} className="break-words font-medium underline underline-offset-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{row.linkedProjectLabel || "연결된 프로젝트"}</Link>
               : row.stage === "won" || row.stage === "closed" ? <span className="text-muted-foreground">후속 연락 종료</span>
-              : <span className={cn("font-medium tabular-nums", bucket === "overdue" && "text-destructive")}>{row.nextContactOn ? (bucket === "today" ? "오늘 연락" : bucket === "overdue" ? `${dateLabel(row.nextContactOn)} 기한 지남` : dateLabel(row.nextContactOn)) : bucket === "unanswered" ? "첫 답변 미기록" : "연락일 미정"}</span>}
+              : <span className={cn("font-medium tabular-nums", bucket === "overdue" && "text-destructive")}>{row.nextContactOn ? (bucket === "today" ? "오늘 연락" : bucket === "overdue" ? `${dateLabel(row.nextContactOn)} 기한 지남` : dateLabel(row.nextContactOn)) : bucket === "unanswered" ? "첫 답변 미기록" : bucket === "quote_waiting" ? "견적 회신 확인 필요" : "연락일 미정"}</span>}
             {row.lastNote && <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">{row.lastNote}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 lg:justify-end" role="group" aria-label="연락 기록">
@@ -111,6 +128,7 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
                 <DropdownMenuTrigger render={<Button type="button" variant="ghost" className="min-h-11 px-2.5" />}>더보기</DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem className="min-h-11" onClick={() => openAction(row, "replied")}>답변함</DropdownMenuItem>
+                  <DropdownMenuItem className="min-h-11" onClick={() => openAction(row, "customer_reply")}>고객 회신 받음</DropdownMenuItem>
                   {assignable && <DropdownMenuItem className="min-h-11" onClick={() => openAction(row, "reassign")}>담당 변경</DropdownMenuItem>}
                   {canLink && <DropdownMenuItem className="min-h-11" onClick={() => openAction(row, "won")}>수주 · 기존 프로젝트 연결</DropdownMenuItem>}
                   <DropdownMenuItem className="min-h-11" onClick={() => openAction(row, "closed")}>영업 종료</DropdownMenuItem>
@@ -118,7 +136,9 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
               </DropdownMenu>
             </>}
             {linkAgain && <Button type="button" variant="outline" className="min-h-11" onClick={() => openAction(row, "won")}>프로젝트 다시 연결</Button>}
+            <Button type="button" variant="ghost" className="min-h-11" aria-expanded={detailId === row.id} onClick={() => setDetailId(value => value === row.id ? null : row.id)}>연락 상세</Button>
           </div>
+          {detailId === row.id && <CrmHistory key={`${row.id}:${row.version}`} lead={row} close={() => setDetailId(null)} />}
         </li>;
       })}</ul> : <p className="px-4 py-6 text-sm text-muted-foreground">{needle ? "고객명이나 영업 건에 일치하는 검색 결과가 없습니다." : filter === "all" ? "등록된 영업 건이 없습니다." : "이 분류에서 챙길 연락이 없습니다."} {!needle && <Link href="/inquiries?view=customer" className="rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">고객 문의 보기</Link>}</p>}
       {rows.length > limit && <div className="border-t px-4 py-2"><Button type="button" variant="ghost" onClick={() => setLimit(limit + 30)}>다음 영업 건 더 보기</Button></div>}
