@@ -13,10 +13,10 @@ import { fixedExpenseMonthWhere, monthKey } from "@/lib/fixedExpenseMonths";
 import { getVenueWeekRange } from "@/lib/venueKpi";
 import { getHostRegisteredSpacesForWeek } from "@/lib/spaceDatabaseSync";
 import { formatKoreanTime, koreanDashboardPeriod } from "@/lib/dateFormat";
-import { listProjectAttentionTasks } from "@/lib/projectTasks";
+import { countMyProjectBackfill, listProjectAttentionTasks } from "@/lib/projectTasks";
 import { todayProjectTasks } from "@/lib/projectTaskPolicy";
 import { DashboardTodayTasks } from "@/components/projects/DashboardTodayTasks";
-import { getCrmToday } from "@/lib/crm";
+import { getCrmTaskWorkspace } from "@/lib/crm";
 
 export default async function DashboardPage() {
   const now = new Date();
@@ -65,7 +65,7 @@ export default async function DashboardPage() {
   // 근태 쿼리 2개 → 1개로 통합 (today 포함 이번달 전체)
   const venueWeek = getVenueWeekRange(now);
   const taskToday = today;
-  const [monthlyAttendance, activeProjects, budget, expenses, upcomingEvents, leaveBalance, fixedExpenses, venueKpiRows, attentionTasks, sales] = await Promise.all([
+  const [monthlyAttendance, activeProjects, budget, expenses, upcomingEvents, leaveBalance, fixedExpenses, venueKpiRows, attentionTasks, projectBackfill, sales] = await Promise.all([
     prisma.attendance.findMany({
       where: { userId: viewer.id, date: { gte: monthStart, lte: today } },
       select: { date: true, clockIn: true, clockOut: true },
@@ -103,7 +103,8 @@ export default async function DashboardPage() {
       ? getHostRegisteredSpacesForWeek(venueWeek.startDate, venueWeek.endDate).catch(() => null)
       : null,
     canSee("projects") ? listProjectAttentionTasks(taskToday, viewer.id) : [],
-    canSee("inquiries") ? getCrmToday(taskToday).catch(() => null) : [],
+    canSee("projects") ? countMyProjectBackfill(taskToday, viewer).catch(() => null) : 0,
+    canSee("inquiries") ? getCrmTaskWorkspace(taskToday).catch(() => null) : undefined,
   ]);
 
   const attendance = monthlyAttendance.find((r) => r.date === today) ?? null;
@@ -210,7 +211,7 @@ export default async function DashboardPage() {
         ))}
       </div>
 
-      {(canSee("projects") || canSee("inquiries")) && <DashboardTodayTasks tasks={todayProjectTasks(attentionTasks, taskToday, viewer.id)} today={taskToday} sales={sales ?? []} salesUnavailable={sales === null} showProjects={canSee("projects")} />}
+      {(canSee("projects") || canSee("inquiries")) && <DashboardTodayTasks tasks={todayProjectTasks(attentionTasks, taskToday, viewer.id)} today={taskToday} sales={sales?.due} backfillCount={(projectBackfill ?? 0) + (sales?.needsPlan.length ?? 0)} backfillUnavailable={projectBackfill === null} salesUnavailable={sales === null} showProjects={canSee("projects")} />}
 
       {upcomingEvents.length > 0 && (
         <Card className="rounded-[12px] border border-border py-0 shadow-none dark:bg-card">

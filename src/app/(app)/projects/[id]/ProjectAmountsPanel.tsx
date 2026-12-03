@@ -167,35 +167,6 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <AmountSection
-          title="매출"
-          kind="revenue"
-          amounts={amounts}
-          total={revenue}
-          canEdit={canEdit}
-          pending={isPending}
-          onCreate={openCreate}
-          onEdit={openEdit}
-          onDelete={setDeleteTarget}
-          projectId={projectId}
-          canManageCostPayments={false}
-        />
-        <AmountSection
-          title="예정 매입"
-          kind="cost"
-          amounts={amounts}
-          total={cost}
-          canEdit={canEdit}
-          pending={isPending}
-          onCreate={openCreate}
-          onEdit={openEdit}
-          onDelete={setDeleteTarget}
-          projectId={projectId}
-          canManageCostPayments={canManageCostPayments}
-        />
-      </div>
-
       <div className="grid gap-px overflow-hidden rounded-xl border border-border bg-border xl:grid-cols-2">
         <section aria-label="예상 이익" className="space-y-2 bg-card p-3">
           <h3 className="px-3 text-sm font-semibold">예상 이익</h3>
@@ -231,6 +202,35 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
           </li>;
         })}</ul>
       </details>}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <AmountSection
+          title="매출"
+          kind="revenue"
+          amounts={amounts}
+          total={revenue}
+          canEdit={canEdit}
+          pending={isPending}
+          onCreate={openCreate}
+          onEdit={openEdit}
+          onDelete={setDeleteTarget}
+          projectId={projectId}
+          canManageCostPayments={false}
+        />
+        <AmountSection
+          title="예정 매입"
+          kind="cost"
+          amounts={amounts}
+          total={cost}
+          canEdit={canEdit}
+          pending={isPending}
+          onCreate={openCreate}
+          onEdit={openEdit}
+          onDelete={setDeleteTarget}
+          projectId={projectId}
+          canManageCostPayments={canManageCostPayments}
+        />
+      </div>
 
       <Dialog open={editorOpen} onOpenChange={(open) => { if (!isPending) setEditorOpen(open); }}>
         <DialogContent className="sm:max-w-md">

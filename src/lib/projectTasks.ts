@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { requireEditAccess } from "@/lib/actionGuards";
 import { canAccessMenu } from "@/lib/permissions";
 import { isExternal, type Viewer } from "@/lib/calendarVisibility";
-import { TaskConflictError, TaskInputError, parseTaskId, parseTaskVersion, projectTaskCalendarEvents, canRecheckTaskTomorrow, type ProjectTask, type TaskDraft } from "@/lib/projectTaskPolicy";
+import { TaskConflictError, TaskInputError, parseTaskId, parseTaskVersion, projectTaskCalendarEvents, canRecheckTaskTomorrow, defaultTaskAssignee, scopedProjectBackfill, type ProjectTask, type TaskDraft } from "@/lib/projectTaskPolicy";
+import { projectWhereForViewer } from "@/lib/projectVisibility";
 import { currentKoreanDateKey } from "@/lib/dateFormat";
 
 export const PROJECT_TASK_SELECT = {
@@ -40,6 +41,27 @@ export async function listProjectAttentionTasks(today: string, ownerId?: string)
     select: { ...PROJECT_TASK_SELECT, project: { select: { name: true, status: true, assignee: true } } },
   });
   return rows.map(({ project, ...row }) => ({ ...projectTaskDto(row), projectName: project.name, projectStatus: project.status, projectAssignee: project.assignee }));
+}
+
+/** Count the same project gaps as the Today tab's default "내 업무" scope. */
+export async function countMyProjectBackfill(today: string, viewer: Viewer) {
+  const [projects, people] = await Promise.all([
+    prisma.project.findMany({
+      where: { AND: [projectWhereForViewer(viewer), { status: "active" }] },
+      select: { status: true, workScope: true, eventDate: true, assignee: true, checklistItems: {
+        // A completed task assigned to the viewer still confers the same scope as the Today tab.
+        where: { OR: [{ assigneeId: viewer.id }, { assigneeId: null, isDone: false }] },
+        select: { id: true, isDone: true, assigneeId: true },
+      } },
+    }),
+    prisma.user.findMany({ where: INTERNAL_TASK_ASSIGNEE_WHERE, select: { id: true, name: true } }),
+  ]);
+  return projects.reduce((count, project) => {
+    const { scopeMissing, unassigned } = scopedProjectBackfill(project, project.checklistItems, today, {
+      projectOwnerId: defaultTaskAssignee(people, project.assignee), viewerId: viewer.id, showAll: false,
+    });
+    return count + Number(scopeMissing) + unassigned.length;
+  }, 0);
 }
 
 export async function listTaskCalendarEvents(viewer: Viewer, start: string, end: string) {

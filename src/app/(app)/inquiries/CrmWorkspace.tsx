@@ -18,6 +18,10 @@ const filters = { attention: "챙길 건", overdue: "기한 지남", unanswered:
 type Filter = keyof typeof filters;
 const quickFilters = ["attention", "overdue", "today"] as const satisfies readonly Filter[];
 const moreFilters = ["unanswered", "quote_waiting", "quote_unanswered", "after_event", "unscheduled", "all"] as const satisfies readonly Filter[];
+const emptyCriteria: Partial<Record<Filter, string>> = {
+  quote_unanswered: "가장 최근 견적 발송 이후 고객 회신이 기록되지 않은 견적 발송 단계만 표시합니다.",
+  after_event: "수주한 건 중 연결된 프로젝트가 완료됐고, 기록된 행사일이 오늘보다 이전인 건만 표시합니다.",
+};
 const ranks: Record<CrmAttention, number> = { overdue: 0, today: 1, unanswered: 2, quote_waiting: 3, unscheduled: 4 };
 const dateFmt = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: "UTC" });
 const columns = "lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.8fr)_minmax(0,.65fr)_minmax(0,1fr)_minmax(16rem,auto)] lg:items-center lg:gap-3";
@@ -56,6 +60,13 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
     Number(b.row.id === initialLead) - Number(a.row.id === initialLead)
     || (a.bucket === null ? 5 : ranks[a.bucket]) - (b.bucket === null ? 5 : ranks[b.bucket])
     || (a.row.nextContactOn ?? "").localeCompare(b.row.nextContactOn ?? ""));
+  const filterOwner = owners.find(([id]) => id === assignee)?.[1] ?? (onlyMine && !needle ? "내 담당" : "전체 담당");
+  const filterStage = Object.entries(CRM_STAGE_LABELS).find(([key]) => key === stage)?.[1];
+  const filterSource = Object.entries(sourceNames).find(([key]) => key === source)?.[1];
+  const hasExtraFilters = Boolean(needle || stage || source || assignee);
+  function clearExtraFilters() {
+    setStage(""); setSource(""); setAssignee(""); setQuery(""); setLimit(30);
+  }
   function saved(message: string, created = false) {
     setNotice(message);
     setEditor(null);
@@ -160,7 +171,24 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
           </div>
           {detailId === row.id && <CrmHistory key={`${row.id}:${row.version}`} lead={row} close={() => setDetailId(null)} />}
         </li>;
-      })}</ul> : <p className="px-4 py-6 text-sm text-muted-foreground">{needle ? "고객명이나 영업 건에 일치하는 검색 결과가 없습니다." : filter === "all" ? "등록된 영업 건이 없습니다." : "이 분류에서 챙길 연락이 없습니다."} {!needle && <Link href="/inquiries?view=customer" className="rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">고객 문의 보기</Link>}</p>}
+      })}</ul> : <div className="space-y-3 px-4 py-5 text-sm">
+        <div role="status" className="space-y-1">
+          <p className="font-medium">{needle ? "검색 결과가 0건입니다." : `${filters[filter]} 대상이 0건입니다.`}</p>
+          {!needle && emptyCriteria[filter] && <p className="leading-relaxed text-muted-foreground">{emptyCriteria[filter]}</p>}
+          <ul aria-label="현재 적용된 필터" className="flex flex-wrap gap-x-3 gap-y-1 leading-relaxed text-muted-foreground">
+            {!needle && <li>분류: {filters[filter]}</li>}
+            <li>담당: {filterOwner}</li>
+            {filterStage && <li>단계: {filterStage}</li>}
+            {filterSource && <li>유입: {filterSource}</li>}
+            {needle && <li className="min-w-0 break-all">검색어: {query.trim()}</li>}
+          </ul>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasExtraFilters && <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={clearExtraFilters}>추가 필터 해제</Button>}
+          {!needle && !assignee && onlyMine && <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => { setOnlyMine(false); setLimit(30); }}>전체 담당 보기</Button>}
+          {!needle && <Link href="/inquiries?view=customer" className="inline-flex min-h-11 items-center rounded-sm px-1 text-muted-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">고객 문의 보기</Link>}
+        </div>
+      </div>}
       {rows.length > limit && <div className="border-t px-4 py-2"><Button type="button" variant="ghost" onClick={() => setLimit(limit + 30)}>다음 영업 건 더 보기</Button></div>}
     </div>
     {editor && <CrmEditor key={editor.requestId} state={editor} today={today} assignees={assignees} onClose={() => setEditor(null)} onSave={saved} />}

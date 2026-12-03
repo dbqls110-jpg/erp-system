@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { todayTaskGroup, todayTaskLabel, type ProjectTask } from "@/lib/projectTaskPolicy";
-import { crmLeadHref, type CrmDueItem } from "@/lib/crmPolicy";
+import { crmLeadHref, type CrmTaskRow } from "@/lib/crmPolicy";
 import { cn } from "@/lib/utils";
 
-export function DashboardTodayTasks({ tasks, today, sales = [], showProjects = true, salesUnavailable = false }: {
+export function DashboardTodayTasks({ tasks, today, sales = [], backfillCount = 0, backfillUnavailable = false, showProjects = true, salesUnavailable = false }: {
   tasks: readonly (ProjectTask & { projectName: string })[];
   today: string;
-  sales?: readonly CrmDueItem[];
+  sales?: readonly Pick<CrmTaskRow, "id" | "title" | "nextContactOn" | "label">[];
+  backfillCount?: number;
+  backfillUnavailable?: boolean;
   showProjects?: boolean;
   salesUnavailable?: boolean;
 }) {
@@ -28,13 +30,20 @@ export function DashboardTodayTasks({ tasks, today, sales = [], showProjects = t
   return (
     <Card className="gap-0 rounded-xl border-border py-0 shadow-none">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
-        <CardTitle className="text-sm font-semibold">오늘 챙길 일 <span className="ml-1 tabular-nums text-muted-foreground">({rows.length}건)</span></CardTitle>
-        <Link href={showProjects ? "/projects?view=today" : "/inquiries?view=crm"} className="rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+        <div>
+          <CardTitle className="text-sm font-semibold">오늘 챙길 일</CardTitle>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+            <span>오늘 처리 {rows.length}건</span>
+            {backfillCount > 0 && <span className="text-muted-foreground">보완 필요 {backfillCount}건</span>}
+          </div>
+        </div>
+        <Link href={showProjects ? "/projects?view=today" : "/inquiries?view=crm"} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
           {rows.length > 0 ? `전체 ${rows.length}건 보기` : "오늘 할 일 보기"} <span aria-hidden="true">→</span>
         </Link>
       </CardHeader>
       <CardContent className="px-4 py-0">
         {salesUnavailable && <p role="status" className="py-2 text-xs text-muted-foreground">영업 연락을 불러오지 못했습니다. 문의의 영업 관리에서 다시 확인해 주세요.</p>}
+        {backfillUnavailable && <p role="status" className="py-2 text-xs text-muted-foreground">프로젝트 보완 건수를 확인하지 못했습니다. 오늘 할 일에서 다시 확인해 주세요.</p>}
         {rows.length ? <ul className="divide-y divide-border">
           {rows.slice(0, 5).map(task => (
             <li key={task.key}>
@@ -45,7 +54,7 @@ export function DashboardTodayTasks({ tasks, today, sales = [], showProjects = t
               </Link>
             </li>
           ))}
-        </ul> : <p className="py-4 text-sm text-muted-foreground">오늘 챙길 내 업무가 없습니다.</p>}
+        </ul> : !salesUnavailable && <p className="py-4 text-sm text-muted-foreground">오늘 바로 처리할 일이 없습니다.</p>}
       </CardContent>
     </Card>
   );

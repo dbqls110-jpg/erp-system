@@ -55,7 +55,7 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
     return scopeMissing || tasks.length ? [{ project, scopeMissing, tasks }] : [];
   }) : [];
   const backfillCount = salesNeedsPlan.length + backfills.reduce((count, row) => count + Number(row.scopeMissing) + row.tasks.length, 0);
-  const todayCount = focused.length + salesTasks.length + backfillCount;
+  const actionableCount = focused.length + salesTasks.length;
   const projectMap = new Map<string, TaskProject>(projects.map(p => [p.id, { id: p.id, name: p.name, status: p.status, assignee: p.assignee }]));
   for (const task of attentionTasks) if (!projectMap.has(task.projectId)) projectMap.set(task.projectId, { id: task.projectId, name: task.projectName, status: task.projectStatus, assignee: task.projectAssignee });
   const options = [...projectMap.values()];
@@ -86,11 +86,17 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
   }
   return <div className="space-y-9 pb-4">
     <nav aria-label="프로젝트 보기" className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-      {([["projects", "프로젝트"], ["today", "오늘 할 일"], ["kanban", "칸반"]] as const).map(([value, label]) => <Button key={value} variant={view === value ? "default" : "ghost"} aria-pressed={view === value} onClick={() => router.push(projectFiltersHref(filters, value), { scroll: false })}>{label}{value === "today" && todayCount > 0 ? ` ${todayCount}` : ""}</Button>)}
+      {([["projects", "프로젝트"], ["today", "오늘 할 일"], ["kanban", "칸반"]] as const).map(([value, label]) => <Button key={value} variant={view === value ? "default" : "ghost"} aria-pressed={view === value} onClick={() => router.push(projectFiltersHref(filters, value), { scroll: false })}>{label}</Button>)}
     </nav>
     {view === "today" && <section aria-labelledby="today-tasks-title" className="space-y-4" aria-busy={pending}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="today-tasks-title" className="flex items-center gap-2.5 text-xl font-semibold tracking-tight sm:text-2xl">오늘 챙길 일 <span className="rounded-lg bg-deep-violet/10 px-2.5 py-0.5 text-base tabular-nums text-rich-plum dark:text-violet-200">{todayCount}</span></h2>
+        <div>
+          <h2 id="today-tasks-title" className="text-xl font-semibold tracking-tight sm:text-2xl">오늘 챙길 일</h2>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+            <span className="font-medium">오늘 처리 {actionableCount}건</span>
+            {backfillCount > 0 && <a href="#today-backfill" className="rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">보완 필요 {backfillCount}건</a>}
+          </div>
+        </div>
         <div className="flex gap-2">
           <label className="sr-only" htmlFor="task-scope">오늘 할 일 범위</label>
           <select id="task-scope" value={scope} onChange={e => setScope(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="mine">내 업무</option><option value="all">전체 직원</option></select>
@@ -127,10 +133,10 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
             </li>
           ))}</ul>
         </section>;
-      }) : todayCount === 0 && <div className="rounded-xl border border-border px-5 py-7"><p className="text-sm font-medium">{scope === "mine" ? "오늘 확인할 내 업무가 없습니다." : "오늘 확인할 업무가 없습니다."}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">담당자와 마감일 또는 확인일을 지정하면 이곳에 모입니다. 날짜 미정 업무는 프로젝트·칸반에서 확인하세요.</p></div>}
+      }) : actionableCount === 0 && !salesUnavailable && <div className="rounded-xl border border-border px-5 py-4"><p className="text-sm font-medium">오늘 바로 처리할 일이 없습니다.</p>{backfillCount === 0 && <p className="mt-1 text-sm leading-relaxed text-muted-foreground">담당자와 마감일 또는 확인일을 지정하면 이곳에 모입니다. 날짜 미정 업무는 프로젝트·칸반에서 확인하세요.</p>}</div>}
       {backfillCount > 0 && <section aria-labelledby="today-backfill" className="rounded-xl border border-border">
         <div className="border-b border-border px-4 py-3">
-          <h3 id="today-backfill" className="text-base font-semibold">보완 필요 <span className="ml-1 tabular-nums text-muted-foreground">{backfillCount}</span></h3>
+          <h3 id="today-backfill" className="scroll-mt-20 text-base font-semibold">보완 필요 <span className="ml-1 tabular-nums text-muted-foreground">{backfillCount}건</span></h3>
           <p className="mt-0.5 text-xs text-muted-foreground">기록을 채우면 목록에서 빠집니다. 임박한 행사의 공용 미배정 업무는 내 업무에서도 보입니다.</p>
         </div>
         <ul className="divide-y divide-border">
