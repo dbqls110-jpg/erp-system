@@ -14,6 +14,11 @@ export type CostPaymentItem = Pick<ProjectAmount, "amount"> & {
   costSettled?: boolean;
   payments?: CostPayment[];
 };
+
+export function orderProjectCosts<T extends Pick<CostPaymentItem, "costSettled">>(newestFirst: readonly T[]): T[] {
+  return [...newestFirst].sort((a, b) => Number(a.costSettled === true) - Number(b.costSettled === true));
+}
+
 export interface CostPaymentInput {
   id: string;
   amount: number;

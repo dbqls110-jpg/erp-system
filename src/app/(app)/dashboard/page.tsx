@@ -13,7 +13,7 @@ import { fixedExpenseMonthWhere, monthKey } from "@/lib/fixedExpenseMonths";
 import { getVenueWeekRange } from "@/lib/venueKpi";
 import { getHostRegisteredSpacesForWeek } from "@/lib/spaceDatabaseSync";
 import { formatKoreanTime, koreanDashboardPeriod } from "@/lib/dateFormat";
-import { countMyProjectBackfill, listProjectAttentionTasks } from "@/lib/projectTasks";
+import { getMyProjectBackfillCounts, listProjectAttentionTasks } from "@/lib/projectTasks";
 import { todayProjectTasks } from "@/lib/projectTaskPolicy";
 import { DashboardTodayTasks } from "@/components/projects/DashboardTodayTasks";
 import { getCrmTaskWorkspace } from "@/lib/crm";
@@ -103,7 +103,7 @@ export default async function DashboardPage() {
       ? getHostRegisteredSpacesForWeek(venueWeek.startDate, venueWeek.endDate).catch(() => null)
       : null,
     canSee("projects") ? listProjectAttentionTasks(taskToday, viewer.id) : [],
-    canSee("projects") ? countMyProjectBackfill(taskToday, viewer).catch(() => null) : 0,
+    canSee("projects") ? getMyProjectBackfillCounts(taskToday, viewer).catch(() => null) : undefined,
     canSee("inquiries") ? getCrmTaskWorkspace(taskToday).catch(() => null) : undefined,
   ]);
 
@@ -211,7 +211,9 @@ export default async function DashboardPage() {
         ))}
       </div>
 
-      {(canSee("projects") || canSee("inquiries")) && <DashboardTodayTasks tasks={todayProjectTasks(attentionTasks, taskToday, viewer.id)} today={taskToday} sales={sales?.due} backfillCount={(projectBackfill ?? 0) + (sales?.needsPlan.length ?? 0)} backfillUnavailable={projectBackfill === null} salesUnavailable={sales === null} showProjects={canSee("projects")} />}
+      {(canSee("projects") || canSee("inquiries")) && <DashboardTodayTasks tasks={todayProjectTasks(attentionTasks, taskToday, viewer.id)} today={taskToday}
+        sales={sales?.due} backfill={{ scopeMissing: projectBackfill?.scopeMissing ?? 0, unassigned: projectBackfill?.unassigned ?? 0, nextContactMissing: sales?.needsPlan.length ?? 0 }}
+        backfillUnavailable={projectBackfill === null} salesUnavailable={sales === null} showProjects={canSee("projects")} />}
 
       {upcomingEvents.length > 0 && (
         <Card className="rounded-[12px] border border-border py-0 shadow-none dark:bg-card">

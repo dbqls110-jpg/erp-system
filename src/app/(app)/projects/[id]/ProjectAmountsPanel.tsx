@@ -30,7 +30,7 @@ import {
 import type { ProjectAmountKind } from "@/lib/projectAmounts";
 import { RevenueDateFields } from "@/components/RevenueDateFields";
 import { resolveRevenueDate, revenueDatesFromForm, type RevenueDates } from "@/lib/revenueDates";
-import { totalCostPayments, type CostPayment } from "@/lib/projectCostPayments";
+import { orderProjectCosts, totalCostPayments, type CostPayment } from "@/lib/projectCostPayments";
 import { CostPayments } from "@/components/projects/CostPayments";
 import { quoteItemsFromJson } from "@/lib/quoteItems";
 import { PurchaseMetadataEditor } from "@/components/finance/PurchaseMetadataEditor";
@@ -341,7 +341,8 @@ function AmountSection({
   projectId: string;
   canManageCostPayments: boolean;
 }) {
-  const items = amounts.filter((amount) => amount.kind === kind);
+  const matching = amounts.filter((amount) => amount.kind === kind);
+  const items = kind === "cost" ? orderProjectCosts(matching) : matching;
 
   return (
     <section className="space-y-3 rounded-[10px] border border-[#e8e8e8] bg-background p-3 sm:p-4 dark:border-border">

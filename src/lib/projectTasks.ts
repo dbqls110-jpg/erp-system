@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireEditAccess } from "@/lib/actionGuards";
 import { canAccessMenu } from "@/lib/permissions";
 import { isExternal, type Viewer } from "@/lib/calendarVisibility";
-import { TaskConflictError, TaskInputError, parseTaskId, parseTaskVersion, projectTaskCalendarEvents, canRecheckTaskTomorrow, defaultTaskAssignee, scopedProjectBackfill, type ProjectTask, type TaskDraft } from "@/lib/projectTaskPolicy";
+import { TaskConflictError, TaskInputError, parseTaskId, parseTaskVersion, projectTaskCalendarEvents, canRecheckTaskTomorrow, countProjectBackfill, defaultTaskAssignee, scopedProjectBackfill, type ProjectTask, type TaskDraft } from "@/lib/projectTaskPolicy";
 import { projectWhereForViewer } from "@/lib/projectVisibility";
 import { currentKoreanDateKey } from "@/lib/dateFormat";
 
@@ -44,7 +44,7 @@ export async function listProjectAttentionTasks(today: string, ownerId?: string)
 }
 
 /** Count the same project gaps as the Today tab's default "내 업무" scope. */
-export async function countMyProjectBackfill(today: string, viewer: Viewer) {
+export async function getMyProjectBackfillCounts(today: string, viewer: Viewer) {
   const [projects, people] = await Promise.all([
     prisma.project.findMany({
       where: { AND: [projectWhereForViewer(viewer), { status: "active" }] },
@@ -56,12 +56,9 @@ export async function countMyProjectBackfill(today: string, viewer: Viewer) {
     }),
     prisma.user.findMany({ where: INTERNAL_TASK_ASSIGNEE_WHERE, select: { id: true, name: true } }),
   ]);
-  return projects.reduce((count, project) => {
-    const { scopeMissing, unassigned } = scopedProjectBackfill(project, project.checklistItems, today, {
-      projectOwnerId: defaultTaskAssignee(people, project.assignee), viewerId: viewer.id, showAll: false,
-    });
-    return count + Number(scopeMissing) + unassigned.length;
-  }, 0);
+  return countProjectBackfill(projects.map(project => scopedProjectBackfill(project, project.checklistItems, today, {
+    projectOwnerId: defaultTaskAssignee(people, project.assignee), viewerId: viewer.id, showAll: false,
+  })));
 }
 
 export async function listTaskCalendarEvents(viewer: Viewer, start: string, end: string) {

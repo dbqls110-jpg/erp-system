@@ -33,6 +33,17 @@ export function scopedProjectBackfill<T extends Pick<ProjectTask, "id" | "isDone
   return { ...backfill, scopeMissing: backfill.scopeMissing && allowScope };
 }
 
+export type ProjectBackfillCounts = { scopeMissing: number; unassigned: number };
+
+export function countProjectBackfill(rows: readonly { scopeMissing: boolean; unassigned: readonly unknown[] }[]): ProjectBackfillCounts {
+  let scopeMissing = 0, unassigned = 0;
+  for (const row of rows) {
+    scopeMissing += Number(row.scopeMissing);
+    unassigned += row.unassigned.length;
+  }
+  return { scopeMissing, unassigned };
+}
+
 export class TaskInputError extends Error {}
 export class TaskConflictError extends Error {}
 

@@ -15,7 +15,7 @@ import { ProjectTaskBoard } from "@/components/projects/ProjectTaskBoard";
 import { ProjectDeleteButton } from "./ProjectDeleteButton";
 import { getDisplayedProjectProgress } from "@/lib/projectProgress";
 import { projectFiltersHref, type ProjectListFilters, type ProjectWorkspaceView } from "@/lib/projectFilters";
-import { canRecheckTaskTomorrow, defaultTaskAssignee, nextProjectTask, scopedProjectBackfill, taskAttention, taskAttentionLabel, todayProjectTasks, todayTaskGroup, todayTaskLabel, TODAY_TASK_GROUPS, type ProjectTask, type TaskPerson, type TaskProject } from "@/lib/projectTaskPolicy";
+import { canRecheckTaskTomorrow, countProjectBackfill, defaultTaskAssignee, nextProjectTask, scopedProjectBackfill, taskAttention, taskAttentionLabel, todayProjectTasks, todayTaskGroup, todayTaskLabel, TODAY_TASK_GROUPS, type ProjectTask, type TaskPerson, type TaskProject } from "@/lib/projectTaskPolicy";
 import { completeProjectTaskAction, recheckProjectTaskTomorrowAction } from "@/app/actions/projectTask";
 import { useVisiblePolling } from "@/lib/useVisiblePolling";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,7 @@ import { isProjectSort, PROJECT_SEARCH_LIMIT, useProjectDisplay } from "@/lib/pr
 import type { CrmTaskRow } from "@/lib/crmPolicy";
 import { TodayCrmRow } from "@/components/projects/TodayCrmRow";
 import { TodayMissingScope } from "@/components/projects/TodayBackfill";
+import { backfillTotal, BackfillReasonSummary } from "@/components/projects/BackfillReasonSummary";
 
 export type WorkspaceProject = {
   recordNumber: number | null;
@@ -51,10 +52,11 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
     const { scopeMissing, unassigned } = scopedProjectBackfill(project, project.tasks, today, {
       projectOwnerId: defaultTaskAssignee(people, project.assignee), viewerId, showAll: scope === "all",
     });
-    const tasks = unassigned.filter(task => !focusedIds.has(task.id));
-    return scopeMissing || tasks.length ? [{ project, scopeMissing, tasks }] : [];
+    const remainingUnassigned = unassigned.filter(task => !focusedIds.has(task.id));
+    return scopeMissing || remainingUnassigned.length ? [{ project, scopeMissing, unassigned: remainingUnassigned }] : [];
   }) : [];
-  const backfillCount = salesNeedsPlan.length + backfills.reduce((count, row) => count + Number(row.scopeMissing) + row.tasks.length, 0);
+  const backfillReasons = { ...countProjectBackfill(backfills), nextContactMissing: salesNeedsPlan.length };
+  const backfillCount = backfillTotal(backfillReasons);
   const actionableCount = focused.length + salesTasks.length;
   const projectMap = new Map<string, TaskProject>(projects.map(p => [p.id, { id: p.id, name: p.name, status: p.status, assignee: p.assignee }]));
   for (const task of attentionTasks) if (!projectMap.has(task.projectId)) projectMap.set(task.projectId, { id: task.projectId, name: task.projectName, status: task.projectStatus, assignee: task.projectAssignee });
@@ -92,9 +94,10 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="today-tasks-title" className="text-xl font-semibold tracking-tight sm:text-2xl">오늘 챙길 일</h2>
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm tabular-nums">
             <span className="font-medium">오늘 처리 {actionableCount}건</span>
             {backfillCount > 0 && <a href="#today-backfill" className="rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">보완 필요 {backfillCount}건</a>}
+            <BackfillReasonSummary counts={backfillReasons} />
           </div>
         </div>
         <div className="flex gap-2">
@@ -141,9 +144,9 @@ export function ProjectWorkspace({ projects, attentionTasks, people, viewerId, t
         </div>
         <ul className="divide-y divide-border">
           {salesNeedsPlan.map(task => <TodayCrmRow key={`lead:${task.id}:${task.version}`} task={task} planning canEdit={canEditSales} today={today} />)}
-          {backfills.flatMap(({ project, scopeMissing, tasks }) => [
+          {backfills.flatMap(({ project, scopeMissing, unassigned }) => [
             ...(scopeMissing ? [<TodayMissingScope key={`scope:${project.id}:${project.workspaceVersion}`} project={project} canEdit={canEdit} />] : []),
-            ...tasks.map(task => <li key={`assign:${task.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+            ...unassigned.map(task => <li key={`assign:${task.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
               <div className="min-w-0 py-1 text-sm"><p className="break-words font-medium">{task.content}</p>
                 <Link href={`/projects/${project.id}`} className="break-words text-xs text-muted-foreground hover:underline">{project.name} · 담당자 미지정</Link></div>
               {canEdit && <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => edit(task)}>담당자 지정</Button>}

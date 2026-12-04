@@ -3,16 +3,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { todayTaskGroup, todayTaskLabel, type ProjectTask } from "@/lib/projectTaskPolicy";
 import { crmLeadHref, type CrmTaskRow } from "@/lib/crmPolicy";
 import { cn } from "@/lib/utils";
+import { backfillTotal, BackfillReasonSummary, type BackfillReasonCounts } from "./BackfillReasonSummary";
 
-export function DashboardTodayTasks({ tasks, today, sales = [], backfillCount = 0, backfillUnavailable = false, showProjects = true, salesUnavailable = false }: {
+export function DashboardTodayTasks({ tasks, today, sales = [], backfill, backfillUnavailable = false, showProjects = true, salesUnavailable = false }: {
   tasks: readonly (ProjectTask & { projectName: string })[];
   today: string;
   sales?: readonly Pick<CrmTaskRow, "id" | "title" | "nextContactOn" | "label">[];
-  backfillCount?: number;
+  backfill?: BackfillReasonCounts;
   backfillUnavailable?: boolean;
   showProjects?: boolean;
   salesUnavailable?: boolean;
 }) {
+  const backfillCount = backfill ? backfillTotal(backfill) : 0;
   const rows = [
     ...tasks.map(task => {
       const group = todayTaskGroup(task, today);
@@ -32,9 +34,10 @@ export function DashboardTodayTasks({ tasks, today, sales = [], backfillCount = 
       <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
         <div>
           <CardTitle className="text-sm font-semibold">오늘 챙길 일</CardTitle>
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm tabular-nums">
             <span>오늘 처리 {rows.length}건</span>
             {backfillCount > 0 && <span className="text-muted-foreground">보완 필요 {backfillCount}건</span>}
+            {backfill && <BackfillReasonSummary counts={backfill} />}
           </div>
         </div>
         <Link href={showProjects ? "/projects?view=today" : "/inquiries?view=crm"} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">

@@ -20,7 +20,7 @@ describe("CRM 업무 화면", () => {
     expect(html).toContain(">전화함<");
     expect(html).toContain(">견적 보냄<");
     expect(html).toContain(">다음 연락 잡기<");
-    expect(html).toContain("필터 더 보기");
+    expect(html).toContain("연락 분류 더 보기");
     expect(html).not.toContain("미래 행사");
   });
   it("대시보드에 영업 업무가 표시되고 전체 다섯 건 상한을 지킨다", () => {

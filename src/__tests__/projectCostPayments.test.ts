@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { canManageCostPayments, costPaymentMetrics, parseCostPayment, totalCostPayments } from "@/lib/projectCostPayments";
+import { canManageCostPayments, costPaymentMetrics, orderProjectCosts, parseCostPayment, totalCostPayments } from "@/lib/projectCostPayments";
 
 const staff = { id: "staff", role: "member", active: true, partnerId: null, customerId: null, venueId: null };
 const payment = { id: "payment-1", amount: 100_000, paidDate: "2026-11-03", memo: "선금", settle: false };
+
+describe("예정 매입 표시 순서", () => {
+  it("정산 완료만 아래에 두고 각 그룹의 최신순은 보존한다", () => {
+    const newestFirst = Object.freeze([
+      { id: "settled-new", amount: 100_000, costSettled: true, payments: [{ ...payment, paidDate: null }] },
+      { id: "unpaid-new", amount: 300_000 },
+      { id: "partial", amount: 300_000, costSettled: false, payments: [payment] },
+      { id: "full-not-settled", amount: 100_000, costSettled: false, payments: [payment] },
+      { id: "settled-old", amount: 100_000, costSettled: true, payments: [payment] },
+    ]);
+    expect(orderProjectCosts(newestFirst).map(({ id }) => id)).toEqual([
+      "unpaid-new", "partial", "full-not-settled", "settled-new", "settled-old",
+    ]);
+  });
+});
 
 describe("매입 지급 계산", () => {
   it("기존 예정 매입을 지급 완료로 간주하지 않는다", () => {

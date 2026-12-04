@@ -11,18 +11,24 @@ describe("dashboard today work preview", () => {
       order: i, isDone: false, completedAt: null, assigneeId: "test-worker", assigneeName: "담당자",
       taskStatus: "todo", nextCheckDate: null, dueDate: "2026-11-23", waitingOn: null, version: 0,
     }));
-    const html = renderToStaticMarkup(createElement(DashboardTodayTasks, { tasks: due, backfillCount: 3, today: "2026-11-23" }));
+    const html = renderToStaticMarkup(createElement(DashboardTodayTasks, { tasks: due, backfill: { scopeMissing: 1, unassigned: 2, nextContactMissing: 1 }, today: "2026-11-23" }));
     expect(html).toContain("오늘 처리 6건");
-    expect(html).toContain("보완 필요 3건");
+    expect(html).toContain("보완 필요 4건");
+    expect(html).toContain("업무 범위 미등록 1건");
+    expect(html).toContain("담당자 미지정 2건");
+    expect(html).toContain("견적 다음 연락일 미정 1건");
     expect(html).toContain("전체 6건 보기");
     expect(html.match(/href="\/projects\?view=today"/g)).toHaveLength(1);
     expect(html).toContain("대시보드 할 일 4");
     expect(html).not.toContain("대시보드 할 일 5");
   });
   it("does not represent a backfill-only day as urgent work", () => {
-    const html = renderToStaticMarkup(createElement(DashboardTodayTasks, { tasks: [], backfillCount: 9, today: "2026-11-23" }));
+    const html = renderToStaticMarkup(createElement(DashboardTodayTasks, { tasks: [], backfill: { scopeMissing: 9, unassigned: 0, nextContactMissing: 0 }, today: "2026-11-23" }));
     expect(html).toContain("오늘 처리 0건");
     expect(html).toContain("보완 필요 9건");
+    expect(html).toContain("업무 범위 미등록 9건");
+    expect(html).not.toContain("담당자 미지정");
+    expect(html).not.toContain("다음 연락일 미정");
     expect(html).toContain("오늘 할 일 보기");
     expect(html).not.toContain("<li>");
   });

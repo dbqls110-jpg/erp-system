@@ -20,3 +20,9 @@
 - `npm test`: 923 passed, 85 opt-in tests skipped. Includes separate zero-due and backfill-only preview regression. `npx tsc --noEmit`, lint (one existing DOT warning), and production build succeeded.
 - Signed-in browser fixture on a local PostgreSQL DB: dashboard count and five-row cap plus Today link, CRM empty criteria and preserving the category when clearing filters, and settlement order and unchanged cash total passed at 1420 and 390 CSS px. Captures contain synthetic data only.
 - Diff review: dashboard reads remain under existing permissions; no finance formulas, event qualification, migration, authentication, or integration scheduling changes. Render still tracks the existing production revision until approved.
+
+## DOT follow-up · two approved refinements
+
+- Use the existing Today scope and CRM planning result to count missing scopes, unassigned tasks, and missing quote follow-up dates separately. Derive the visible total from the same counts, omit zero reasons, and render the same reason text next to the total on both entry points.
+- Rename only the mobile CRM category disclosure to `연락 분류 더 보기`; retain the advanced filter, choices, state and desktop layout.
+- Check a single-reason and a mixed-reason case; compare dashboard and Today, then open and select a contact category at 390 CSS px. No push or deploy before separate approval.

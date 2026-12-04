@@ -117,7 +117,7 @@ export function CrmWorkspace({ items, viewerId, canEdit, canLink, today, initial
       </div>
       <div className="hidden sm:block">{ownerScope}</div>
       <details className="group w-full sm:hidden"><summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-        필터 더 보기 <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+        연락 분류 더 보기 <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
         {(!onlyMine || moreFilters.some(value => value === filter)) && <span className="text-foreground">· {filters[filter]}{!onlyMine && " · 전체 담당"}</span>}
       </summary><div className="flex flex-wrap items-center gap-1.5 pb-1">{moreFilters.map(renderFilter)}{ownerScope}</div></details>
     </div>}
