@@ -33,8 +33,9 @@ describe("회사 재무 필터 페이지", () => {
   it.each([
     ["dbqls110@gmail.com", "admin", true, 2],
     ["other@example.com", "admin", true, 0],
-    ["qkrtjrdud952@gmail.com", "manager", true, 0],
-  ])("메뉴 수정 권한이 있어도 본인 계정만 날짜 수정 버튼을 본다: %s", async (email, role, active, count) => {
+    ["qkrtjrdud952@gmail.com", "manager", true, 2],
+    ["other@example.com", "manager", true, 0],
+  ])("메뉴 수정 권한이 있는 두 지정 계정만 날짜 수정 버튼을 본다: %s", async (email, role, active, count) => {
     mocks.session.mockResolvedValue({ user: { id: "user-1", email, role, active } });
     mocks.edit.mockResolvedValue(true);
     mocks.entries.mockResolvedValue([{ id: "entry-1", company: "인포피아", type: "revenue", amount: 1000, date: "2026-10-01", title: "직접 매출", memo: null }]);

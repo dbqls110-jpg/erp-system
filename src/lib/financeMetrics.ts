@@ -23,6 +23,7 @@ export function calculateNetIncome(revenue: number | null, cost: number | null):
 
 export function projectCashPosition(rows: readonly {
   kind: string; amount: number; paidDate?: string | null;
+  receipt?: { amount: number } | null;
   payments?: readonly { amount: number; paidDate: string | null }[];
 }[], today: string) {
   const isRecordedDate = (value: string | null | undefined) => {
@@ -33,9 +34,10 @@ export function projectCashPosition(rows: readonly {
   let received = 0, disbursed = 0, unconfirmedRevenue = 0, unconfirmedRevenueAmount = 0, undatedDisbursements = 0, hasCashRecord = false;
   for (const row of rows) {
     if (row.kind === "revenue") {
-      if (!isRecordedDate(row.paidDate)) { unconfirmedRevenue++; unconfirmedRevenueAmount += row.amount; continue; }
+      const receivedAmount = row.receipt?.amount ?? row.amount;
+      if (!isRecordedDate(row.paidDate)) { unconfirmedRevenue++; unconfirmedRevenueAmount += receivedAmount; continue; }
       hasCashRecord = true;
-      received += row.amount;
+      received += receivedAmount;
     } else if (row.kind === "cost") {
       for (const payment of row.payments ?? []) {
         if (payment.paidDate && !isRecordedDate(payment.paidDate)) continue;

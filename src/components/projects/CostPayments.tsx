@@ -13,12 +13,19 @@ import { saveProjectCostPayment, deleteProjectCostPayment, setProjectCostSettled
 function money(value: number) { return `${value.toLocaleString("ko-KR")}원`; }
 type Item = CostPaymentItem & { id: string; label: string | null };
 
-export function CostPayments({ projectId, item, canManage }: { projectId: string; item: Item; canManage: boolean }) {
+export function CostPayments({ projectId, item, canManage, reviewRequested = false, onReviewClose }: {
+  projectId: string; item: Item; canManage: boolean; reviewRequested?: boolean; onReviewClose?: () => void;
+}) {
   const metrics = costPaymentMetrics(item);
   const latestPaidDate = (item.payments ?? []).reduce((latest, payment) => payment.paidDate && payment.paidDate > latest ? payment.paidDate : latest, "");
   const hasUnknownDate = item.payments?.some(payment => payment.paidDate === null);
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const editorOpen = canManage && (open || reviewRequested);
+  const closeEditor = () => {
+    setOpen(false);
+    if (reviewRequested) onReviewClose?.();
+  };
   return <div className="mt-3 space-y-2 border-t pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
       <span className={item.costSettled ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>{metrics.status}</span>
@@ -32,8 +39,8 @@ export function CostPayments({ projectId, item, canManage }: { projectId: string
       <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => setOpen(true)}>지급 기록 / 정산</Button>
     </div>}
     {!canManage && item.payments?.map(payment => <p className="text-xs text-muted-foreground" key={payment.id}>{payment.paidDate ?? "지급일 미정"} · {money(payment.amount)}{payment.memo ? ` · ${payment.memo}` : ""}</p>)}
-    <Dialog open={open} onOpenChange={value => { if (!pending) setOpen(value); }}>
-      {open && <PaymentEditor projectId={projectId} item={item} close={() => setOpen(false)} pending={pending} startTransition={startTransition} />}
+    <Dialog open={editorOpen} onOpenChange={value => { if (!value && !pending) closeEditor(); }}>
+      {editorOpen && <PaymentEditor projectId={projectId} item={item} close={closeEditor} pending={pending} startTransition={startTransition} />}
     </Dialog>
   </div>;
 }
@@ -82,7 +89,7 @@ function PaymentEditor({ projectId, item, close, pending, startTransition }: { p
   return <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" showCloseButton={!pending}>
     <DialogHeader>
       <DialogTitle>{item.label ?? "매입"} · 지급 기록</DialogTitle>
-      <DialogDescription>오늘 전액 지급은 체크 한 번으로 기록합니다. 부분 지급·다른 날짜는 아래에서 직접 입력하세요.</DialogDescription>
+      <DialogDescription>정산 완료를 해제해도 지급 기록은 남습니다. 잘못 입력한 기록만 아래에서 수정하거나 삭제하세요.</DialogDescription>
     </DialogHeader>
     <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted p-3 text-xs">
       <p>예정 매입<br /><strong>{money(metrics.planned)}</strong></p>

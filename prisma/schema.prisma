@@ -430,12 +430,24 @@ model ProjectAmount {
   costCategory String?
   usedOn String?
   payments ProjectCostPayment[]
+  receipt ProjectRevenueReceipt?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([projectId, kind])
   @@map("project_amounts")
+}
+
+model ProjectRevenueReceipt {
+  projectAmountId String @id
+  projectAmount ProjectAmount @relation(fields: [projectAmountId], references: [id], onDelete: Restrict)
+  amount Float
+  updatedById String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("project_revenue_receipts")
 }
 
 model ProjectCostPayment {

@@ -80,7 +80,7 @@ export async function upsertQuoteAmounts(
   for (const { kind, amount } of values) {
     if (amount === null) {
       const deleted = await db.projectAmount.deleteMany({
-        where: { projectId, kind, sourceFileName, label: "견적서", payments: { none: {} } },
+        where: { projectId, kind, sourceFileName, label: "견적서", payments: { none: {} }, receipt: { is: null } },
       });
       changed ||= deleted.count > 0;
       continue;
@@ -118,7 +118,7 @@ export async function deleteQuoteAmounts(
   const deleted = await db.projectAmount.deleteMany({
     where: { projectId, sourceFileName,
       ...(kind === "revenue" || kind === "cost" ? { kind } : { label: "견적서" }),
-      payments: { none: {} } },
+      payments: { none: {} }, receipt: { is: null } },
   });
 
   return deleted.count > 0 ? recalculateProjectTotals(projectId, db) : null;
@@ -138,7 +138,7 @@ export async function setDefaultProjectAmount(
   });
 
   if (amount === null) {
-    if (existing) await db.projectAmount.deleteMany({ where: { id: existing.id, payments: { none: {} } } });
+    if (existing) await db.projectAmount.deleteMany({ where: { id: existing.id, payments: { none: {} }, receipt: { is: null } } });
   } else if (existing) {
     await db.projectAmount.update({ where: { id: existing.id }, data: { amount } });
   } else {

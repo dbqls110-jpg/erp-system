@@ -7,7 +7,7 @@ vi.mock("@/lib/permissions", () => ({ canAccessMenu: m.access, requireMenuEdit: 
 vi.mock("next/cache", () => ({ revalidatePath: m.refresh }));
 vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: m.transaction } }));
 import { saveProjectCostPayment, deleteProjectCostPayment, setProjectCostSettled, payProjectCostToday } from "@/app/actions/projectCostPayment";
-import { deleteProjectAmount, updateProjectAmount } from "@/app/actions/projectAmount";
+import { deleteProjectAmount, requestProjectAmountDeletion, updateProjectAmount } from "@/app/actions/projectAmount";
 
 const user = { id: "staff", role: "member", active: true, partnerId: null, customerId: null, venueId: null };
 const input = { id: "payment-1", amount: 100_000, paidDate: "2026-11-03", memo: "선금", settle: false };
@@ -90,6 +90,11 @@ describe("지급 기록 저장 액션", () => {
     await expect(deleteProjectAmount("c", "p")).rejects.toThrow("지급 기록");
     await expect(updateProjectAmount("c", "p", { kind: "revenue", amount: 1000 })).rejects.toThrow("지급 기록");
     expect(m.remove).not.toHaveBeenCalled(); expect(m.update).not.toHaveBeenCalled();
+  });
+  it("정산 완료 해제 뒤에도 지급 기록이 남으면 화면에서 구분할 삭제 차단 사유를 반환한다", async () => {
+    m.find.mockResolvedValue({ id: "c", projectId: "p", kind: "cost", costSettled: false, payments: [{ id: "payment-1" }] });
+    await expect(requestProjectAmountDeletion("c", "p")).resolves.toEqual({ ok: false, reason: "payment_records" });
+    expect(m.remove).not.toHaveBeenCalled();
   });
 });
 

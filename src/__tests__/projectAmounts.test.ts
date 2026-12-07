@@ -144,7 +144,7 @@ describe("프로젝트 매출·매입 건 집계", () => {
     const original = { id: "cost-paid", projectId: "p1", kind: "cost", amount: 1000, label: "견적서", sourceFileName: "견적서.xlsx", payments: [{ id: "payment-1" }] };
     const mock = makeDb([original]);
     await deleteQuoteAmounts("p1", "견적서.xlsx", mock.db as never);
-    expect(mock.db.projectAmount.deleteMany).toHaveBeenLastCalledWith({ where: { projectId: "p1", sourceFileName: "견적서.xlsx", label: "견적서", payments: { none: {} } } });
+    expect(mock.db.projectAmount.deleteMany).toHaveBeenLastCalledWith({ where: { projectId: "p1", sourceFileName: "견적서.xlsx", label: "견적서", payments: { none: {} }, receipt: { is: null } } });
     await upsertQuoteAmounts("p1", "견적서.xlsx", { revenue: null, cost: null }, mock.db as never);
     expect(mock.rows).toEqual([original]);
     await upsertQuoteAmounts("p1", "견적서.xlsx", { revenue: null, cost: 1200 }, mock.db as never);

@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   createProjectAmount,
-  deleteProjectAmount,
+  requestProjectAmountDeletion,
   updateProjectAmount,
   type ProjectAmountInput,
 } from "@/app/actions/projectAmount";
@@ -32,6 +32,7 @@ import { RevenueDateFields } from "@/components/RevenueDateFields";
 import { resolveRevenueDate, revenueDatesFromForm, type RevenueDates } from "@/lib/revenueDates";
 import { orderProjectCosts, totalCostPayments, type CostPayment } from "@/lib/projectCostPayments";
 import { CostPayments } from "@/components/projects/CostPayments";
+import { ProjectRevenueReceiptButton } from "@/components/projects/ProjectRevenueReceiptButton";
 import { quoteItemsFromJson } from "@/lib/quoteItems";
 import { PurchaseMetadataEditor } from "@/components/finance/PurchaseMetadataEditor";
 import { isPurchaseCategory, purchaseCategoryHint, PURCHASE_CATEGORIES } from "@/lib/purchaseAnalysis";
@@ -46,6 +47,7 @@ interface ProjectAmount extends Partial<RevenueDates> {
   quoteItems?: unknown;
   costSettled?: boolean;
   payments?: CostPayment[];
+  receipt?: { amount: number } | null;
   costCategory?: string | null;
   usedOn?: string | null;
 }
@@ -85,7 +87,9 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
-  const [deleteTarget, setDeleteTarget] = useState<ProjectAmount | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleteBlock, setDeleteBlock] = useState<"payment_records" | "revenue_receipt" | null>(null);
+  const [paymentReviewId, setPaymentReviewId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const revenue = subtotal(amounts, "revenue");
@@ -95,6 +99,14 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
   const costs = totalCostPayments(amounts.filter(item => item.kind === "cost"));
   const cash = projectCashPosition(amounts, today);
   const unclassified = amounts.filter(item => item.kind === "cost" && !isPurchaseCategory(item.costCategory));
+  const deleteTarget = amounts.find(item => item.id === deleteTargetId);
+  const hasPayments = deleteBlock === "payment_records" || Boolean(deleteTarget?.payments?.length);
+  const hasReceipt = deleteBlock === "revenue_receipt" || Boolean(deleteTarget?.receipt);
+
+  const openDelete = (amount: ProjectAmount) => {
+    setDeleteBlock(null);
+    setDeleteTargetId(amount.id);
+  };
 
   const openCreate = (kind: ProjectAmountKind) => {
     setEditingId(null);
@@ -152,15 +164,25 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
   };
 
   const confirmDelete = () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || hasPayments || hasReceipt) return;
     startTransition(async () => {
       try {
-        await deleteProjectAmount(deleteTarget.id, projectId);
+        const result = await requestProjectAmountDeletion(deleteTarget.id, projectId);
+        if (!result.ok) {
+          if (result.reason === "not_found") {
+            setDeleteTargetId(null);
+            toast.error("해당 항목이 더 이상 없습니다. 목록을 갱신합니다.");
+          } else {
+            setDeleteBlock(result.reason);
+          }
+          router.refresh();
+          return;
+        }
         toast.success("매출·매입 건을 삭제했습니다.");
-        setDeleteTarget(null);
+        setDeleteTargetId(null);
         router.refresh();
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "삭제에 실패했습니다.");
+      } catch {
+        toast.error("삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.");
       }
     });
   };
@@ -184,7 +206,7 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
             <Metric label="실제 입금 합계" value={cash.received} />
             <Metric label="실제 지급 합계" value={cash.disbursed} />
           </div>
-          <p className="px-3 text-xs text-muted-foreground">입금일이 기록된 매출 − 확인된 지급. 확정 이익이 아닙니다.
+          <p className="px-3 text-xs text-muted-foreground">기록한 실제 입금액 − 확인된 지급액입니다. 실제 입금액을 따로 기록하지 않은 건은 입금일이 확인된 경우에만 장부 매출액을 사용합니다. 확정 이익이 아닙니다.
             {cash.unconfirmedRevenue > 0 && ` 입금일 미확인 ${cash.unconfirmedRevenue}건(${formatAmount(cash.unconfirmedRevenueAmount)})은 제외.`}
             {cash.undatedDisbursements > 0 && ` 지급일 미정 ${cash.undatedDisbursements}건은 지급액에 포함.`}
           </p>
@@ -213,9 +235,9 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
           pending={isPending}
           onCreate={openCreate}
           onEdit={openEdit}
-          onDelete={setDeleteTarget}
+          onDelete={openDelete}
           projectId={projectId}
-          canManageCostPayments={false}
+          revenueReceiptAccess={canEdit && canEditRevenueDates ? { today } : undefined}
         />
         <AmountSection
           title="예정 매입"
@@ -226,9 +248,11 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
           pending={isPending}
           onCreate={openCreate}
           onEdit={openEdit}
-          onDelete={setDeleteTarget}
+          onDelete={openDelete}
           projectId={projectId}
           canManageCostPayments={canManageCostPayments}
+          paymentReviewId={paymentReviewId}
+          onPaymentReviewClose={() => setPaymentReviewId(null)}
         />
       </div>
 
@@ -296,19 +320,27 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !isPending) setDeleteTarget(null); }}>
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !isPending) setDeleteTargetId(null); }}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>매출·매입 건 삭제</DialogTitle>
+            <DialogTitle>{hasPayments ? "매입 삭제 전 지급 기록 확인" : hasReceipt ? "실제 입금이 기록된 매출" : "매출·매입 건 삭제"}</DialogTitle>
             <DialogDescription>
-              {deleteTarget?.label ? `‘${deleteTarget.label}’ 건을 ` : "이 건을 "}삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.
+              {hasPayments
+                ? `정산 완료를 해제해도 지급 기록이 남아 매입을 삭제할 수 없습니다. ${canManageCostPayments ? "잘못 입력한 지급 기록만 삭제한 뒤 다시 시도해 주세요." : "지급 기록을 관리하는 직원에게 확인해 주세요."}`
+                : hasReceipt
+                  ? "실제 입금 기록을 보존하기 위해 삭제할 수 없습니다. 금액이나 날짜가 잘못됐다면 ‘실제 입금 수정’에서 바로잡아 주세요."
+                  : `${deleteTarget?.label ? `‘${deleteTarget.label}’ 건을 ` : "이 건을 "}삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} disabled={isPending}>취소</Button>
-            <Button type="button" variant="destructive" onClick={confirmDelete} disabled={isPending}>
+            <Button type="button" variant="outline" onClick={() => setDeleteTargetId(null)} disabled={isPending}>{hasPayments || hasReceipt ? "닫기" : "취소"}</Button>
+            {hasPayments && canManageCostPayments && deleteTarget && <Button type="button" disabled={isPending} onClick={() => {
+              setPaymentReviewId(deleteTarget.id);
+              setDeleteTargetId(null);
+            }}>지급 기록 열기</Button>}
+            {!hasPayments && !hasReceipt && <Button type="button" variant="destructive" onClick={confirmDelete} disabled={isPending}>
               {isPending ? "삭제 중..." : "삭제"}
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -327,7 +359,10 @@ function AmountSection({
   onEdit,
   onDelete,
   projectId,
-  canManageCostPayments,
+  canManageCostPayments = false,
+  revenueReceiptAccess,
+  paymentReviewId,
+  onPaymentReviewClose,
 }: {
   title: string;
   kind: ProjectAmountKind;
@@ -339,7 +374,10 @@ function AmountSection({
   onEdit: (amount: ProjectAmount) => void;
   onDelete: (amount: ProjectAmount) => void;
   projectId: string;
-  canManageCostPayments: boolean;
+  canManageCostPayments?: boolean;
+  revenueReceiptAccess?: { today: string };
+  paymentReviewId?: string | null;
+  onPaymentReviewClose?: () => void;
 }) {
   const matching = amounts.filter((amount) => amount.kind === kind);
   const items = kind === "cost" ? orderProjectCosts(matching) : matching;
@@ -386,7 +424,13 @@ function AmountSection({
                 )}
               </div>
               {kind === "cost" && <QuoteItems value={amount.quoteItems} />}
-              {kind === "cost" && <CostPayments projectId={projectId} item={amount} canManage={canManageCostPayments} />}
+              {kind === "revenue" && (amount.receipt || revenueReceiptAccess) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                {amount.receipt && <p className="text-sm">실제 입금액 <strong className="tabular-nums">{formatAmount(amount.receipt.amount)}</strong></p>}
+                {revenueReceiptAccess && <ProjectRevenueReceiptButton projectId={projectId} amountId={amount.id} grossAmount={amount.amount}
+                  receivedAmount={amount.receipt?.amount ?? null} paidDate={amount.paidDate ?? null} today={revenueReceiptAccess.today} />}
+              </div>}
+              {kind === "cost" && <CostPayments projectId={projectId} item={amount} canManage={canManageCostPayments}
+                reviewRequested={paymentReviewId === amount.id} onReviewClose={onPaymentReviewClose} />}
             </article>
           ))}
         </div>

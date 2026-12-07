@@ -55,6 +55,17 @@ describe("ERP 다음 행동", () => {
 });
 
 describe("프로젝트 확인 입출금", () => {
+  it("수수료 차감 후 실입금액을 사용하고 장부 매출액은 그대로 둔다", () => {
+    const revenue = { kind: "revenue", amount: 1_000_000, paidDate: "2026-12-01", receipt: { amount: 900_000 } };
+    expect(projectCashPosition([revenue, { kind: "cost", amount: 300_000, payments: [{ amount: 300_000, paidDate: "2026-12-01" }] }], today))
+      .toMatchObject({ received: 900_000, disbursed: 300_000, balance: 600_000 });
+    expect(revenue.amount).toBe(1_000_000);
+  });
+  it("입금일이 비거나 미래면 지정된 입금액도 확인된 합계에 넣지 않는다", () => {
+    const undated = { kind: "revenue", amount: 1_000_000, paidDate: null, receipt: { amount: 900_000 } };
+    expect(projectCashPosition([undated, { ...undated, paidDate: "2026-12-21" }], today))
+      .toMatchObject({ received: 0, balance: null, unconfirmedRevenue: 2, unconfirmedRevenueAmount: 1_800_000 });
+  });
   it("계산서만 발행한 매출은 제외하고 날짜 미정이지만 확인된 지급은 포함한다", () => {
     expect(projectCashPosition([
       { kind: "revenue", amount: 2000, paidDate: "2026-12-01" },
