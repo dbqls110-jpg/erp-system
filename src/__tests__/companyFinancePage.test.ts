@@ -69,7 +69,7 @@ describe("회사 재무 필터 페이지", () => {
     expect(html).not.toContain("연간 합계");
     expect(html).toContain('value="인포피아" selected=""');
     expect(html).toContain('value="9" selected=""');
-    expect(html).toContain("조회 날짜 기준");
+    expect(html).toContain("매출 집계는 실제 입금일을 우선하고, 없으면 계산서 발행일을 사용합니다.");
   });
 
   it("기본 조회는 전체 회사·연간이고 빈 결과와 0원도 정상 표시한다", async () => {
@@ -118,10 +118,11 @@ describe("회사 재무 필터 페이지", () => {
   });
 
   it("날짜 없는 프로젝트 매출은 별도 목록에 남기되 기간 합계에서 제외한다", async () => {
+    mocks.entries.mockResolvedValue([{ id: "manual-expected", type: "revenue", title: "기존 예정일만 있는 장부 매출", amount: 4000, date: "", paidDate: null, invoiceDate: null, expectedPaymentDate: "2026-10-04", company: "인포피아" }]);
     mocks.amounts.mockResolvedValue([{ id: "r1", projectId: "p", kind: "revenue", amount: 1000, label: "매출", memo: null,
-      createdAt: new Date("2026-10-01T00:00:00Z"), paidDate: null, invoiceDate: null, expectedPaymentDate: null, project: { name: "날짜 없는 매출", company: "인포피아" } }]);
+      createdAt: new Date("2026-10-01T00:00:00Z"), paidDate: null, invoiceDate: null, expectedPaymentDate: "2026-10-02", project: { name: "날짜 없는 매출", company: "인포피아" } }]);
     const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ year: "2026", month: "10" }) }));
-    expect(html).toContain("매출 날짜 미정"); expect(html).toContain("날짜 없는 매출"); expect(html).toContain("2026년 10월 · 0건");
+    expect(html).toContain("매출 날짜 미정 · 2건"); expect(html).toContain("날짜 없는 매출"); expect(html).toContain("기존 예정일만 있는 장부 매출"); expect(html).toContain("2026년 10월 · 0건");
     expect(html).toMatch(/<details[^>]+data-testid="undated-revenues"/);
     expect(html.match(/<details[^>]*>/)?.[0]).not.toContain("open=");
     expect(html.replace(/<[^>]+>/g, "").replace(/\s+/g, "")).toContain("조회매출합계0원");

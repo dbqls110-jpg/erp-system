@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireEditAccess } from "@/lib/actionGuards";
 import { prisma } from "@/lib/prisma";
-import { revenueDatesFromForm } from "@/lib/revenueDates";
+import { REVENUE_DATE_FIELDS, revenueDatesFromForm } from "@/lib/revenueDates";
 import { assertCanEditRevenueDates } from "@/lib/revenueDateAccess";
 
 export async function updateRevenueDates(source: "entry" | "project", id: string, form: FormData) {
@@ -11,6 +11,7 @@ export async function updateRevenueDates(source: "entry" | "project", id: string
   const session = await requireEditAccess(source === "entry" ? "companyFinance" : "projects");
   assertCanEditRevenueDates(session.user);
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error("매출 항목이 올바르지 않습니다.");
+  if (!REVENUE_DATE_FIELDS.some(field => form.has(field))) throw new Error("수정할 매출 날짜를 확인해 주세요.");
   const dates = revenueDatesFromForm(form);
   if (source === "entry") {
     const result = await prisma.companyFinanceEntry.updateMany({ where: { id, type: "revenue" }, data: { ...dates, date: "" } });

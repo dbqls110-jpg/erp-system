@@ -70,7 +70,7 @@ interface Draft extends RevenueDates {
 }
 
 function emptyDraft(kind: ProjectAmountKind = "revenue"): Draft {
-  return { kind, amount: "", label: "", memo: "", paidDate: null, invoiceDate: null, expectedPaymentDate: null };
+  return { kind, amount: "", label: "", memo: "", paidDate: null, invoiceDate: null };
 }
 
 function formatAmount(value: number | null): string {
@@ -124,7 +124,6 @@ export function ProjectAmountsPanel({ projectId, amounts, canEdit, canEditRevenu
       memo: amount.memo ?? "",
       paidDate: amount.paidDate ?? null,
       invoiceDate: amount.invoiceDate ?? null,
-      expectedPaymentDate: amount.expectedPaymentDate ?? null,
     });
     setEditorOpen(true);
   };

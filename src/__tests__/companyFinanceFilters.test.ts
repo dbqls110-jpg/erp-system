@@ -30,8 +30,7 @@ describe("회사 재무 조회 필터", () => {
       OR: [{ kind: "revenue", OR: [
         { paidDate: { gte: "2026-09-01", lt: "2026-10-01" } },
         { paidDate: null, invoiceDate: { gte: "2026-09-01", lt: "2026-10-01" } },
-        { paidDate: null, invoiceDate: null, expectedPaymentDate: { gte: "2026-09-01", lt: "2026-10-01" } },
-        { paidDate: null, invoiceDate: null, expectedPaymentDate: null },
+        { paidDate: null, invoiceDate: null },
       ] }, { kind: { not: "revenue" }, createdAt: { gte: new Date("2026-08-31T15:00:00Z"), lt: new Date("2026-09-30T15:00:00Z") } }],
     });
   });

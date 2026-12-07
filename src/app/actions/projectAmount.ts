@@ -127,7 +127,7 @@ export async function saveProjectRevenueReceipt(projectId: string, amountId: str
   let paidDate: string | null;
   try { ({ paidDate } = parseRevenueDates({ paidDate: form.get("paidDate") })); }
   catch { return { ok: false, message: "실제로 존재하는 입금일을 선택해 주세요." }; }
-  if (!paidDate || paidDate > currentKoreanDateKey()) return { ok: false, message: "실제 입금일을 입력해 주세요. 미래 날짜는 입금 예정일에 남겨 주세요." };
+  if (!paidDate || paidDate > currentKoreanDateKey()) return { ok: false, message: "오늘 이전이나 오늘의 실제 입금일을 입력해 주세요." };
 
   const saved = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${projectId}))`;

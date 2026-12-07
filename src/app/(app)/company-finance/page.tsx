@@ -59,7 +59,7 @@ export default async function CompanyFinancePage({
     prisma.companyFinanceEntry.findMany({
       where: where.entries,
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      select: { id: true, company: true, type: true, date: true, title: true, amount: true, memo: true, paidDate: true, invoiceDate: true, expectedPaymentDate: true },
+      select: { id: true, company: true, type: true, date: true, title: true, amount: true, memo: true, paidDate: true, invoiceDate: true },
     }),
     prisma.projectAmount.findMany({
       where: where.projectAmounts,
@@ -72,7 +72,7 @@ export default async function CompanyFinancePage({
         label: true,
         memo: true,
         createdAt: true,
-        paidDate: true, invoiceDate: true, expectedPaymentDate: true,
+        paidDate: true, invoiceDate: true,
         project: { select: { name: true, company: true } },
       },
     }),
@@ -88,7 +88,7 @@ export default async function CompanyFinancePage({
         amount: entry.amount,
         dateKey: entry.type === "revenue" ? resolveRevenueDate(entry, entry.date).date : entry.date,
         dateLabel: entry.type === "revenue" ? resolveRevenueDate(entry, entry.date).label : "발생일",
-        paidDate: entry.paidDate, invoiceDate: entry.invoiceDate, expectedPaymentDate: entry.expectedPaymentDate,
+        paidDate: entry.paidDate, invoiceDate: entry.invoiceDate,
         title: entry.title,
         memo: entry.memo,
       })),
@@ -104,7 +104,7 @@ export default async function CompanyFinancePage({
         amount: amount.amount,
         dateKey: amount.kind === "revenue" ? resolveRevenueDate(amount).date : koreanDateKey(amount.createdAt),
         dateLabel: amount.kind === "revenue" ? resolveRevenueDate(amount).label : "금액 등록일",
-        paidDate: amount.paidDate, invoiceDate: amount.invoiceDate, expectedPaymentDate: amount.expectedPaymentDate,
+        paidDate: amount.paidDate, invoiceDate: amount.invoiceDate,
         title: amount.label,
         memo: amount.memo,
       })),
@@ -142,7 +142,7 @@ export default async function CompanyFinancePage({
         <div className="min-w-0">
           <p className="text-sm text-muted-foreground">회사별·월별 매출·매입·카드값과 순이익을 조회합니다.</p>
           <p className="mt-1 text-xs text-muted-foreground">프로젝트에 넣은 매출·매입은 자동으로 들어옵니다. 여기에 또 넣으면 두 번 셉니다. 카드값은 매입 합계에 포함하지 않습니다.</p>
-          <p className="mt-1 text-xs text-muted-foreground">조회 날짜 기준: 매출은 실제 입금일 → 계산서 발행일 → 입금 예정일 순입니다. 기존 회사 장부의 발생일은 날짜 수정 전까지 보존합니다. 매입·카드값의 기존 기준은 유지합니다.</p>
+          <p className="mt-1 text-xs text-muted-foreground">매출 집계는 실제 입금일을 우선하고, 없으면 계산서 발행일을 사용합니다. 기존 회사 장부의 발생일은 날짜 수정 전까지 보존합니다. 매입·카드값의 기준은 그대로입니다.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link href={`/company-finance?view=purchases&year=${year}&company=${encodeURIComponent(company)}${month === null ? "" : `&month=${month}`}`} className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">매입 분석</Link>

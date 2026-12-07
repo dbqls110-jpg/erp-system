@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { parseRevenueDates, resolveRevenueDate, revenueDatesFromForm } from "@/lib/revenueDates";
 
 describe("매출 집계일", () => {
-  it("예정일·발행일·입금일 변경에 따라 집계 월이 이동한다", () => {
-    const dates = parseRevenueDates({ expectedPaymentDate: "2026-11-20" });
-    expect(resolveRevenueDate(dates)).toEqual({ date: "2026-11-20", label: "입금 예정일" });
+  it("예정일만 있는 기존 매출은 미정이고 발행일·입금일 순으로 집계한다", () => {
+    const dates = { paidDate: null, invoiceDate: null, expectedPaymentDate: "2026-11-20" };
+    expect(resolveRevenueDate(dates)).toEqual({ date: null, label: "날짜 미정" });
     const issued = { ...dates, invoiceDate: "2026-12-03" };
     expect(resolveRevenueDate(issued)).toEqual({ date: "2026-12-03", label: "계산서 발행일" });
     expect(resolveRevenueDate({ ...issued, paidDate: "2027-01-04" })).toEqual({ date: "2027-01-04", label: "실제 입금일" });
@@ -18,10 +18,10 @@ describe("매출 집계일", () => {
     expect(() => parseRevenueDates({ paidDate: value })).toThrow();
   });
   it("윤일·연말 날짜는 시간대 변환 없이 보존한다", () => {
-    expect(parseRevenueDates({ invoiceDate: "2024-02-29", paidDate: "2026-12-31" })).toEqual({ invoiceDate: "2024-02-29", paidDate: "2026-12-31", expectedPaymentDate: null });
+    expect(parseRevenueDates({ invoiceDate: "2024-02-29", paidDate: "2026-12-31" })).toEqual({ invoiceDate: "2024-02-29", paidDate: "2026-12-31" });
   });
-  it("빈 날짜는 미정으로 저장한다", () => {
-    const form = new FormData(); form.set("expectedPaymentDate", "");
-    expect(revenueDatesFromForm(form)).toEqual({ paidDate: null, invoiceDate: null, expectedPaymentDate: null });
+  it("오래된 폼이 예정일을 보내도 저장할 날짜에서 제외한다", () => {
+    const form = new FormData(); form.set("expectedPaymentDate", "2026-11-20");
+    expect(revenueDatesFromForm(form)).toEqual({ paidDate: null, invoiceDate: null });
   });
 });

@@ -22,7 +22,7 @@ export default async function ProjectStatsPage() {
   const year = Number(currentKoreanDateKey().slice(0, 4));
   const amounts = await prisma.projectAmount.findMany({
     where: { kind: { in: ["revenue", "cost"] } },
-    select: { kind: true, amount: true, createdAt: true, paidDate: true, invoiceDate: true, expectedPaymentDate: true },
+    select: { kind: true, amount: true, createdAt: true, paidDate: true, invoiceDate: true },
   });
   const { monthlyData, quarterlyData, yearlyData, totalRevenue, totalCost, totalProfit, undatedRevenueCount, undatedRevenueAmount } = projectFinanceStats(amounts, year);
 
@@ -34,7 +34,7 @@ export default async function ProjectStatsPage() {
         </Link>
         <div>
           <p className="mt-1 text-sm text-muted-foreground">프로젝트 매출·매입을 연도별로 확인합니다. 별도 회사 장부·카드값은 포함하지 않습니다.</p>
-          <p className="mt-1 text-xs text-muted-foreground">매출: 실제 입금일 → 계산서 발행일 → 입금 예정일 · 매입: 금액 등록일(한국시간) · 차액은 매출 − 매입이며 당기순이익과 다릅니다.</p>
+          <p className="mt-1 text-xs text-muted-foreground">매출: 실제 입금일 → 계산서 발행일 · 매입: 금액 등록일(한국시간) · 차액은 매출 − 매입이며 당기순이익과 다릅니다.</p>
         </div>
       </div>
 
